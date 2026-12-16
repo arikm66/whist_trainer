@@ -21,9 +21,24 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
-    margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+    margin: 0; padding: 10px; background: var(--bg); color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    max-width: 760px; margin-inline: auto;
+    width: 100%; max-width: 100%;
+  }
+  @media (min-width: 768px) {
+    body { padding: 12px 20px; }
+  }
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  @media (min-width: 1200px) {
+    .workspace-grid {
+      grid-template-columns: minmax(0, 1fr) 420px;
+      gap: 16px;
+    }
   }
   h1 {
     font-size: 1.15rem; margin: 0 0 10px; display: flex; justify-content: space-between;
@@ -95,6 +110,70 @@
   .played-card-slot.winner .played-card-seat { color: #86efac; font-weight: 700; }
   .played-card-slot.winner .played-card-tile {
     border-color: var(--good); box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
+  }
+  .played-card-tile.placeholder {
+    background: transparent; color: var(--muted);
+    border: 1.5px dashed var(--border); box-shadow: none; opacity: 0.6;
+  }
+  .trick-compass {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(76px, 1fr));
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      ". north ."
+      "west center east"
+      ". south .";
+    gap: 8px;
+    align-items: center;
+    justify-items: center;
+    max-width: 340px;
+    margin: 6px 0;
+    padding: 10px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .trick-seat-0 { grid-area: south; }
+  .trick-seat-1 { grid-area: west; }
+  .trick-seat-2 { grid-area: north; }
+  .trick-seat-3 { grid-area: east; }
+  .trick-center {
+    grid-area: center; font-size: 0.72rem; font-weight: 700; color: var(--muted);
+    text-align: center; padding: 6px 8px; border-radius: 999px;
+    background: rgba(30, 41, 59, 0.85); border: 1px solid var(--border); white-space: nowrap;
+  }
+  .tricks-side-by-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+    margin-top: 10px;
+  }
+  @media (max-width: 768px) {
+    .tricks-side-by-side {
+      grid-template-columns: 1fr;
+    }
+  }
+  .trick-card-box {
+    background: #0b1120;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .trick-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 22px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
   }
   .advice-box {
     background: #0b1120; border: 1px solid var(--accent); border-radius: 10px;
@@ -221,6 +300,8 @@
   <div class="gameover-banner" id="gameOverBanner" style="display:none;"></div>
 
   <!-- ==================== LIVE ADVISOR MODE ==================== -->
+  <div class="workspace-grid">
+  <div class="workspace-main">
   <div id="advisorView">
     <!-- 1. Round & Trump Setup -->
     <div class="panel" id="setupPanel">
@@ -306,14 +387,19 @@
       <label>Table Contracts &amp; Tricks Won (3 RL AI Opponents) • <span id="simTricksProgress">0 / 13 tricks</span></label>
       <div class="seats" id="simSeatBoxes"></div>
 
-      <div class="last-trick-box" id="simLastTrickBox" style="display:none;"></div>
-
-      <div style="margin-top:10px;">
-        <label>Current Trick on Table</label>
-        <div class="row" id="simTrickDisplay" style="min-height:32px;"></div>
-        <div class="row">
-          <button class="primary" id="simAdvisePlayBtn" onclick="getSimPlayAdvice()">Advise Card to Play</button>
+      <div class="tricks-side-by-side">
+        <div class="trick-card-box">
+          <div class="trick-card-header">
+            <span>Current Trick on Table</span>
+            <span id="simCurrentTrickStatus" style="font-weight:600;"></span>
+          </div>
+          <div id="simTrickDisplay" style="flex:1;display:flex;align-items:center;justify-content:center;"></div>
         </div>
+
+        <div class="trick-card-box" id="simLastTrickBox"></div>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button class="primary" id="simAdvisePlayBtn" onclick="getSimPlayAdvice()">Advise Card to Play</button>
       </div>
 
       <div class="ready-banner" id="simRoundReadyBanner" style="display:none;">
@@ -324,6 +410,7 @@
       <div class="advice-box" id="simPlayAdvice" style="display:none;"></div>
       <div class="sim-log" id="simLogBox" style="display:none;"></div>
     </div>
+  </div>
   </div>
 
   <!-- 4. Live 10-Round Scoreboard -->
@@ -999,9 +1086,10 @@ function renderSeats() {
         : "Empty table (You lead, or tap cards in play order)"
     }</span>`;
   } else {
-    td.innerHTML = norm.map((t, idx) =>
-      renderPlayedCardSlot({ seat: t.seat, card: t.card, orderIndex: idx })
-    ).join("") + `<button ${dis} style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
+    const ledSuit = SUITS[Math.floor(norm[0].card / 13)];
+    td.innerHTML =
+      renderTrickCompass(norm, { centerLabel: `Led ${ledSuit}` }) +
+      `<button ${dis} style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
   }
 }
 
@@ -1577,6 +1665,29 @@ function renderPlayedCardSlot({ seat, card, isWinner = false, orderIndex = null 
   `;
 }
 
+function renderTrickCompass(cards, { winnerSeat = null, centerLabel = "Table" } = {}) {
+  const bySeat = {};
+  (cards || []).forEach((tc, idx) => {
+    bySeat[tc.seat] = { seat: tc.seat, card: tc.card, orderIndex: idx };
+  });
+  const seatsHtml = [2, 1, 3, 0].map(s => {
+    const entry = bySeat[s];
+    const inner = entry
+      ? renderPlayedCardSlot({
+          seat: s,
+          card: entry.card,
+          isWinner: winnerSeat === s,
+          orderIndex: entry.orderIndex
+        })
+      : `<div class="played-card-slot">
+           <div class="played-card-seat">${SEAT_NAMES[s]}</div>
+           <div class="played-card-tile placeholder">—</div>
+         </div>`;
+    return `<div class="trick-seat-${s}">${inner}</div>`;
+  }).join("");
+  return `<div class="trick-compass">${seatsHtml}<div class="trick-center">${centerLabel}</div></div>`;
+}
+
 function toggleSimAiHands() {
   simShowAiHands = !simShowAiHands;
   renderSimView();
@@ -1743,59 +1854,58 @@ function renderSimView() {
   if (ss && ss.last_completed_trick) {
     const lct = ss.last_completed_trick;
     const trickNo = ss.trick_history ? ss.trick_history.length : "";
-    lastBox.style.display = "block";
+    lastBox.style.display = "flex";
     lastBox.innerHTML = `
-      <div style="color:var(--muted);margin-bottom:4px;">
-        Previous Trick ${trickNo ? `#${trickNo}` : ""} — Won by <b style="color:#86efac;">${SEAT_NAMES[lct.winner]}</b>:
+      <div class="trick-card-header">
+        <span>Previous Trick ${trickNo ? `#${trickNo}` : ""}</span>
+        <span style="color:#86efac;">Won by ${SEAT_NAMES[lct.winner]}</span>
       </div>
-      <div class="row" style="gap:10px;align-items:flex-end;">
-        ${lct.cards
-          .map((tc, idx) =>
-            renderPlayedCardSlot({
-              seat: tc.seat,
-              card: tc.card,
-              isWinner: tc.seat === lct.winner,
-              orderIndex: idx
-            })
-          )
-          .join("")}
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;">
+        ${renderTrickCompass(lct.cards, {
+          winnerSeat: lct.winner,
+          centerLabel: trickNo ? `Trick #${trickNo}` : "Prev"
+        })}
       </div>
     `;
   } else {
-    lastBox.style.display = "none";
-    lastBox.innerHTML = "";
+    lastBox.style.display = "flex";
+    lastBox.innerHTML = `
+      <div class="trick-card-header">
+        <span>Previous Trick</span>
+        <span>None yet</span>
+      </div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;">
+        ${renderTrickCompass([], { centerLabel: "Prev" })}
+      </div>
+    `;
   }
 
   // Current trick display
   const td = document.getElementById("simTrickDisplay");
+  const statusEl = document.getElementById("simCurrentTrickStatus");
   if (simTrickHold) {
-    td.innerHTML =
-      simTrickHold.cards
-        .map((tc, idx) =>
-          renderPlayedCardSlot({
-            seat: tc.seat,
-            card: tc.card,
-            isWinner: tc.seat === simTrickHold.winner,
-            orderIndex: idx
-          })
-        )
-        .join("") +
-      `<span style="font-size:0.78rem;color:#86efac;margin-left:4px;font-weight:700;">Trick won by ${SEAT_NAMES[simTrickHold.winner]}</span>`;
+    const ledSuit = SUITS[Math.floor(simTrickHold.cards[0].card / 13)];
+    statusEl.innerHTML = `<span style="color:#86efac;">Won by ${SEAT_NAMES[simTrickHold.winner]}</span>`;
+    td.innerHTML = renderTrickCompass(simTrickHold.cards, {
+      winnerSeat: simTrickHold.winner,
+      centerLabel: `Led ${ledSuit}`
+    });
   } else if (!ss) {
+    statusEl.textContent = "";
     td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Initializing table…</span>`;
   } else if (ss.phase === "bidding") {
-    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Complete the bidding phase above to start Trick 1.</span>`;
+    statusEl.textContent = "Bidding";
+    td.innerHTML = renderTrickCompass([], { centerLabel: "Table" });
   } else if (ss.phase === "round_over") {
-    td.innerHTML = `<span style="color:#86efac;font-size:0.84rem;font-weight:700;">All 13 tricks played! Click Finish &amp; Score Round to record scores.</span>`;
+    statusEl.innerHTML = `<span style="color:#86efac;">Round complete</span>`;
+    td.innerHTML = renderTrickCompass([], { centerLabel: "Done" });
   } else if (!ss.current_trick || ss.current_trick.length === 0) {
-    td.innerHTML = `<span style="color:var(--accent);font-size:0.84rem;font-weight:600;">Your lead — click any card in Your Hand above to play.</span>`;
+    statusEl.innerHTML = `<span style="color:var(--accent);">Your lead</span>`;
+    td.innerHTML = renderTrickCompass([], { centerLabel: "Lead" });
   } else {
     const ledSuit = SUITS[Math.floor(ss.current_trick[0].card / 13)];
-    td.innerHTML =
-      ss.current_trick
-        .map((tc, idx) => renderPlayedCardSlot({ seat: tc.seat, card: tc.card, orderIndex: idx }))
-        .join("") +
-      `<span style="font-size:0.78rem;color:var(--accent);margin-left:4px;">Your turn (Led: ${ledSuit})</span>`;
+    statusEl.innerHTML = `<span style="color:var(--accent);">Your turn (Led: ${ledSuit})</span>`;
+    td.innerHTML = renderTrickCompass(ss.current_trick, { centerLabel: `Led ${ledSuit}` });
   }
 
   document.getElementById("simAdvisePlayBtn").disabled =
