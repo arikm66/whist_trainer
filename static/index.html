@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Contract Whist Live Advisor</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --card-bg: #f8fafc;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --good: #22c55e;
+    --warn: #f59e0b;
+    --red: #dc2626;
+    --black: #0f172a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 760px; margin-inline: auto;
+  }
+  h1 { font-size: 1.15rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px; margin-bottom: 12px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 4px; }
+  button {
+    background: #334155; color: var(--text); border: 1px solid #475569;
+    border-radius: 8px; padding: 8px 11px; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  }
+  button.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  button.primary { background: var(--good); color: #052e16; border-color: var(--good); }
+  button.danger { background: #7f1d1d; border-color: #991b1b; }
+  .suit-grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; margin-bottom: 6px; }
+  .card-btn {
+    background: var(--card-bg); color: var(--black); border: 2px solid transparent;
+    border-radius: 6px; padding: 7px 0; font-size: 0.78rem; font-weight: 700; text-align: center;
+  }
+  .card-btn.red { color: var(--red); }
+  .card-btn.in-hand { border-color: var(--good); background: #dcfce7; transform: translateY(-2px); }
+  .card-btn.played { opacity: 0.28; pointer-events: none; }
+  .card-btn.in-trick { border-color: var(--warn); background: #fef3c7; }
+  .card-btn.best-move { border-color: var(--good); background: #4ade80; box-shadow: 0 0 12px rgba(74,222,128,0.7); }
+  .advice-box {
+    background: #0b1120; border: 1px solid var(--accent); border-radius: 10px;
+    padding: 10px 12px; margin-top: 8px;
+  }
+  .big-rec { font-size: 1.35rem; font-weight: 800; color: var(--good); }
+  .pill { display: inline-block; background: #334155; padding: 3px 8px; border-radius: 999px; font-size: 0.78rem; margin-right: 4px; }
+  .seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .seat-card { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+  .seat-card.me { border-color: var(--accent); }
+  input[type="number"] {
+    width: 48px; background: #1e293b; color: white; border: 1px solid #475569;
+    border-radius: 6px; padding: 4px; text-align: center; font-weight: 700;
+  }
+</style>
+</head>
+<body>
+  <h1>
+    <span>Contract Whist Advisor</span>
+    <button class="danger" onclick="resetRound()">New Round</button>
+  </h1>
+
+  <!-- 1. Round & Trump Setup -->
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <label>Trump Suit</label>
+        <div class="row" id="trumpBtns"></div>
+      </div>
+      <div>
+        <label>Your Bid Position</label>
+        <div class="row" id="posBtns"></div>
+      </div>
+    </div>
+
+    <label>Tap Your Dealt Cards (<span id="handCount">0</span>/13) — During Play, Tap Opponent Cards Played</label>
+    <div id="deckGrid"></div>
+  </div>
+
+  <!-- 2. Bidding Phase -->
+  <div class="panel" id="bidPanel">
+    <label>Prior Bids Announced Before You (in order)</label>
+    <div class="row" id="priorBidInputs"></div>
+    <button class="primary" onclick="getBidAdvice()">Advise My Bid</button>
+    <div class="advice-box" id="bidAdvice" style="display:none;"></div>
+  </div>
+
+  <!-- 3. Play Phase -->
+  <div class="panel">
+    <label>Table Contracts & Tricks Won (You = Seat 0, Left = 1, Across = 2, Right = 3)</label>
+    <div class="seats" id="seatBoxes"></div>
+
+    <div style="margin-top:10px;">
+      <label>Current Trick on Table (Tap seat order: 1st, 2nd, 3rd card led before your turn)</label>
+      <div class="row" id="trickDisplay" style="min-height:32px;"></div>
+      <div class="row">
+        <button class="primary" onclick="getPlayAdvice()">Advise Card to Play</button>
+        <button onclick="clearTrick(true)">Complete Trick (Won by Me)</button>
+        <button onclick="clearTrick(false)">Complete Trick (Won by Opp)</button>
+      </div>
+    </div>
+    <div class="advice-box" id="playAdvice" style="display:none;"></div>
+  </div>
+
+<script>
+const SUITS = ["♣", "♦", "♥", "♠"];
+const TRUMPS = ["♣ Clubs", "♦ Diam", "♥ Hearts", "♠ Spades", "NT"];
+const RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+
+let state = {
+  trump: 3,
+  bidPos: 0,
+  hand: new Set(),
+  played: new Set(),
+  trick: [], // [{seat, card}]
+  bids: [3, 3, 3, 3],
+  won: [0, 0, 0, 0],
+  phase: "deal", // "deal" -> "play"
+  bestCard: null,
+  nextTrickSeat: 1
+};
+
+function cardLabel(c) { return RANKS[c % 13] + SUITS[Math.floor(c / 13)]; }
+
+function renderControls() {
+  const tDiv = document.getElementById("trumpBtns");
+  tDiv.innerHTML = TRUMPS.map((t, i) =>
+    `<button class="${state.trump===i?'active':''}" onclick="state.trump=${i};renderAll()">${t}</button>`
+  ).join("");
+
+  const pDiv = document.getElementById("posBtns");
+  pDiv.innerHTML = ["1st", "2nd", "3rd", "4th (Dealer)"].map((lbl, i) =>
+    `<button class="${state.bidPos===i?'active':''}" onclick="state.bidPos=${i};renderAll()">${lbl}</button>`
+  ).join("");
+
+  const pbDiv = document.getElementById("priorBidInputs");
+  if (state.bidPos === 0) {
+    pbDiv.innerHTML = `<span style="color:var(--muted);font-size:0.85rem;">You bid first!</span>`;
+  } else {
+    let html = "";
+    for (let i = 0; i < state.bidPos; i++) {
+      html += `<span>Bidder ${i+1}: <input type="number" min="0" max="13" value="3" id="pb_${i}"></span>`;
+    }
+    pbDiv.innerHTML = html;
+  }
+}
+
+function renderDeck() {
+  document.getElementById("handCount").textContent = state.hand.size;
+  const grid = document.getElementById("deckGrid");
+  let html = "";
+  for (let s = 3; s >= 0; s--) {
+    html += `<div class="suit-grid">`;
+    for (let r = 12; r >= 0; r--) {
+      const c = s * 13 + r;
+      const isRed = (s === 1 || s === 2) ? "red" : "";
+      let cls = `card-btn ${isRed}`;
+      if (state.hand.has(c)) cls += " in-hand";
+      if (state.played.has(c)) cls += " played";
+      if (state.trick.some(t => t.card === c)) cls += " in-trick";
+      if (state.bestCard === c) cls += " best-move";
+      html += `<div class="${cls}" onclick="onCardTap(${c})">${RANKS[r]}${SUITS[s]}</div>`;
+    }
+    html += `</div>`;
+  }
+  grid.innerHTML = html;
+}
+
+function renderSeats() {
+  const names = ["You (0)", "Left (1)", "Across (2)", "Right (3)"];
+  document.getElementById("seatBoxes").innerHTML = names.map((n, i) => `
+    <div class="seat-card ${i===0?'me':''}">
+      <div style="font-size:0.78rem;font-weight:700;margin-bottom:4px;">${n}</div>
+      <div style="font-size:0.75rem;color:var(--muted);">Bid:
+        <input type="number" min="0" max="13" value="${state.bids[i]}" onchange="state.bids[${i}]=+this.value">
+      </div>
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">Won:
+        <input type="number" min="0" max="13" value="${state.won[i]}" onchange="state.won[${i}]=+this.value">
+      </div>
+    </div>
+  `).join("");
+
+  const td = document.getElementById("trickDisplay");
+  if (state.trick.length === 0) {
+    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Empty table (You lead, or tap opponent cards in order)</span>`;
+  } else {
+    td.innerHTML = state.trick.map(t =>
+      `<span class="pill">Seat ${t.seat}: <b>${cardLabel(t.card)}</b></span>`
+    ).join("") + `<button style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
+  }
+}
+
+function onCardTap(c) {
+  state.bestCard = null;
+  if (state.phase === "deal") {
+    if (state.hand.has(c)) {
+      state.hand.delete(c);
+    } else if (state.hand.size < 13) {
+      state.hand.add(c);
+      if (state.hand.size === 13) state.phase = "play";
+    }
+  } else {
+    // Play phase: tapping a card in your hand plays it; tapping an outside card adds it to current trick
+    if (state.hand.has(c)) {
+      state.hand.delete(c);
+      state.trick.push({ seat: 0, card: c });
+    } else if (!state.played.has(c) && !state.trick.some(t => t.card === c) && state.trick.length < 3) {
+      const seat = (4 - (state.trick.length + 1)) % 4; // relative seats leading up to seat 0
+      state.trick.push({ seat: state.nextTrickSeat, card: c });
+      state.nextTrickSeat = (state.nextTrickSeat % 3) + 1;
+    }
+  }
+  renderAll();
+}
+
+function undoTrickCard() {
+  const last = state.trick.pop();
+  if (last && last.seat === 0) state.hand.add(last.card);
+  renderAll();
+}
+
+function clearTrick(wonByMe) {
+  for (const t of state.trick) state.played.add(t.card);
+  state.trick = [];
+  state.bestCard = null;
+  state.nextTrickSeat = 1;
+  if (wonByMe) state.won[0] += 1;
+  renderAll();
+}
+
+async function getBidAdvice() {
+  if (state.hand.size !== 13) {
+    alert(`Select all 13 cards first (currently ${state.hand.size}).`);
+    return;
+  }
+  const prior_bids = [];
+  for (let i = 0; i < state.bidPos; i++) {
+    prior_bids.push(+document.getElementById(`pb_${i}`).value);
+  }
+  const res = await fetch("/api/advise-bid", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      hand: Array.from(state.hand),
+      trump_suit: state.trump,
+      bid_pos: state.bidPos,
+      prior_bids
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) { alert(data.detail); return; }
+
+  state.bids[0] = data.recommended_bid;
+  state.phase = "play";
+  const box = document.getElementById("bidAdvice");
+  box.style.display = "block";
+  box.innerHTML = `
+    <div class="big-rec">Recommended Bid: ${data.recommended_bid} (${data.confidence}%)</div>
+    <div style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+      Est. Round Score: <b>${data.expected_value} pts</b>
+      ${data.forbidden_bid !== null ? ` • Forbidden (Screw Dealer): <b>${data.forbidden_bid}</b>` : ""}
+    </div>
+    <div style="margin-top:6px;">
+      ${data.rankings.map(r => `<span class="pill">Bid ${r.bid}: ${r.prob}%</span>`).join("")}
+    </div>
+  `;
+  renderSeats();
+}
+
+async function getPlayAdvice() {
+  if (state.hand.size === 0) { alert("No cards left in hand."); return; }
+  // Normalize trick seats so they lead directly into Seat 0
+  const k = state.trick.length;
+  const normalizedTrick = state.trick.map((t, idx) => ({
+    seat: (4 - k + idx) % 4,
+    card: t.card
+  }));
+
+  const res = await fetch("/api/advise-play", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      my_seat: 0,
+      trump_suit: state.trump,
+      bids: state.bids,
+      tricks_won: state.won,
+      hand: Array.from(state.hand),
+      played_cards: Array.from(state.played),
+      current_trick: normalizedTrick
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) { alert(data.detail); return; }
+
+  state.bestCard = data.recommended_card;
+  const box = document.getElementById("playAdvice");
+  box.style.display = "block";
+  box.innerHTML = `
+    <div class="big-rec">Play: ${data.recommended_label} (${data.confidence}%)</div>
+    <div style="margin-top:6px;">
+      ${data.rankings.slice(0, 5).map(r => `<span class="pill">${r.label}: ${r.prob}%</span>`).join("")}
+    </div>
+  `;
+  renderDeck();
+}
+
+function resetRound() {
+  state.hand.clear();
+  state.played.clear();
+  state.trick = [];
+  state.won = [0, 0, 0, 0];
+  state.phase = "deal";
+  state.bestCard = null;
+  state.nextTrickSeat = 1;
+  document.getElementById("bidAdvice").style.display = "none";
+  document.getElementById("playAdvice").style.display = "none";
+  renderAll();
+}
+
+function renderAll() { renderControls(); renderDeck(); renderSeats(); }
+renderAll();
+</script>
+</body>
+</html>
