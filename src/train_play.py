@@ -17,7 +17,7 @@ class ActorCriticNet(nn.Module):
     Residual MLP Policy & Value network for 52-card action-masked play.
     """
 
-    def __init__(self, obs_dim: int = 335, hidden_dim: int = 512):
+    def __init__(self, obs_dim: int = 363, hidden_dim: int = 512):
         super().__init__()
         self.input_layer = nn.Sequential(
             nn.Linear(obs_dim, hidden_dim),
@@ -41,16 +41,54 @@ class ActorCriticNet(nn.Module):
         self.act = nn.SiLU()
         self.policy_head = nn.Linear(hidden_dim, 52)
         self.value_head = nn.Linear(hidden_dim, 1)
+        self.void_head = nn.Linear(hidden_dim, 12)
 
-    def forward(self, obs: torch.Tensor, action_mask: torch.Tensor):
+    def _encode(self, obs: torch.Tensor):
         h = self.input_layer(obs)
         h = self.act(h + self.block1(h))
         h = self.act(h + self.block2(h))
+        return h
 
+    def _policy_value(self, h: torch.Tensor, action_mask: torch.Tensor):
         logits = self.policy_head(h)
         masked_logits = logits.masked_fill(action_mask == 0, -1e9)
         value = self.value_head(h).squeeze(-1)
         return masked_logits, value
+
+    def forward(self, obs: torch.Tensor, action_mask: torch.Tensor):
+        h = self._encode(obs)
+        return self._policy_value(h, action_mask)
+
+    def forward_with_aux(self, obs: torch.Tensor, action_mask: torch.Tensor):
+        h = self._encode(obs)
+        logits, value = self._policy_value(h, action_mask)
+        return logits, value, self.void_head(h)
+
+
+def load_play_checkpoint(model: nn.Module, weights: dict[str, torch.Tensor]) -> None:
+    """Load current weights, migrating the previous 335-feature policy if needed."""
+    model_weights = model.state_dict()
+    weights = dict(weights)
+    old_input = weights.get("input_layer.0.weight")
+    new_input = model_weights["input_layer.0.weight"]
+    if (
+        old_input is not None
+        and tuple(old_input.shape) == (new_input.shape[0], 335)
+        and new_input.shape[1] == 363
+    ):
+        expanded_input = torch.zeros_like(new_input)
+        expanded_input[:, :335] = old_input
+        weights["input_layer.0.weight"] = expanded_input
+
+    # Older checkpoints predate the auxiliary task; retain the new head's initialization.
+    missing_aux = {"void_head.weight", "void_head.bias"} - weights.keys()
+    if missing_aux:
+        if missing_aux != {"void_head.weight", "void_head.bias"}:
+            raise RuntimeError("Checkpoint has an incomplete opponent-void prediction head.")
+        if not all(key in model_weights for key in missing_aux):
+            raise RuntimeError("The play model does not define the opponent-void prediction head.")
+        weights.update({key: model_weights[key] for key in missing_aux})
+    model.load_state_dict(weights)
 
 
 class BiddingNet(nn.Module):
@@ -145,6 +183,7 @@ def rollout_worker(
     traj_logprobs = []
     traj_values = []
     traj_returns = []
+    traj_void_targets = []
 
     exact_hits = 0
     total_learner_seats = 0
@@ -221,6 +260,21 @@ def rollout_worker(
                         step_r = 0.03 if env.tricks_won[p] == bid else 0.0
 
                 if p in learner_seats:
+                    void_target = np.array(
+                        [
+                            [
+                                float(
+                                    not any(
+                                        card // 13 == suit
+                                        for card in env.hands[(p + offset) % 4]
+                                    )
+                                )
+                                for suit in range(4)
+                            ]
+                            for offset in (1, 2, 3)
+                        ],
+                        dtype=np.float32,
+                    ).reshape(12)
                     ep_records[p].append(
                         [
                             obs_t.squeeze(0).numpy().copy(),
@@ -229,6 +283,7 @@ def rollout_worker(
                             float(dist.log_prob(torch.tensor(action)).item()),
                             float(val.item()),
                             step_r,
+                            void_target,
                         ]
                     )
 
@@ -260,13 +315,14 @@ def rollout_worker(
                     running_ret = recs[t][5] + gamma * running_ret
                     seat_returns[t] = running_ret
 
-                for t, (s_obs, s_mask, s_act, s_lp, s_val, _) in enumerate(recs):
+                for t, (s_obs, s_mask, s_act, s_lp, s_val, _, s_void_target) in enumerate(recs):
                     traj_obs.append(s_obs)
                     traj_masks.append(s_mask)
                     traj_actions.append(s_act)
                     traj_logprobs.append(s_lp)
                     traj_values.append(s_val)
                     traj_returns.append(seat_returns[t])
+                    traj_void_targets.append(s_void_target)
 
     return {
         "obs": np.array(traj_obs, dtype=np.float32),
@@ -275,6 +331,7 @@ def rollout_worker(
         "logprobs": np.array(traj_logprobs, dtype=np.float32),
         "values": np.array(traj_values, dtype=np.float32),
         "returns": np.array(traj_returns, dtype=np.float32),
+        "void_targets": np.array(traj_void_targets, dtype=np.float32),
         "exact_hits": exact_hits,
         "seats": total_learner_seats,
         "score_sum": total_score,
@@ -297,7 +354,9 @@ def train(
 
     model = ActorCriticNet(obs_dim=ContractWhistPlayEnv().obs_dim).to(device)
     if resume_play_path and os.path.exists(resume_play_path):
-        model.load_state_dict(torch.load(resume_play_path, map_location=device, weights_only=True))
+        load_play_checkpoint(
+            model, torch.load(resume_play_path, map_location=device, weights_only=True)
+        )
         print(f"Resumed Card-Play Policy weights from {resume_play_path}")
 
     bid_weights = None
@@ -340,6 +399,9 @@ def train(
             old_logprobs = torch.from_numpy(np.concatenate([r["logprobs"] for r in results])).to(device)
             old_values = torch.from_numpy(np.concatenate([r["values"] for r in results])).to(device)
             returns = torch.from_numpy(np.concatenate([r["returns"] for r in results])).to(device)
+            void_targets = torch.from_numpy(
+                np.concatenate([r["void_targets"] for r in results])
+            ).to(device)
 
             advantages = returns - old_values
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
@@ -352,7 +414,9 @@ def train(
                 np.random.shuffle(indices)
                 for start in range(0, n_samples, batch_size):
                     mb_idx = indices[start : start + batch_size]
-                    logits, new_values = model(obs[mb_idx], masks[mb_idx])
+                    logits, new_values, void_logits = model.forward_with_aux(
+                        obs[mb_idx], masks[mb_idx]
+                    )
                     dist = Categorical(logits=logits)
                     new_logprobs = dist.log_prob(actions[mb_idx])
                     entropy = dist.entropy().mean()
@@ -362,8 +426,16 @@ def train(
                     surr2 = torch.clamp(ratio, 0.8, 1.2) * advantages[mb_idx]
                     policy_loss = -torch.min(surr1, surr2).mean()
                     value_loss = 0.5 * ((new_values - returns[mb_idx]) ** 2).mean()
+                    void_loss = nn.functional.binary_cross_entropy_with_logits(
+                        void_logits, void_targets[mb_idx]
+                    )
 
-                    loss = policy_loss + 0.5 * value_loss - 0.012 * entropy
+                    loss = (
+                        policy_loss
+                        + 0.5 * value_loss
+                        + 0.15 * void_loss
+                        - 0.012 * entropy
+                    )
 
                     optimizer.zero_grad()
                     loss.backward()

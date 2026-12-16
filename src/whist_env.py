@@ -32,7 +32,7 @@ class ContractWhistPlayEnv(gym.Env):
         # Action space: play one of the 52 cards (illegal cards masked out)
         self.action_space = spaces.Discrete(52)
 
-        # Observation space (335 floats):
+        # Observation space (363 floats):
         # - My current hand (52)
         # - Cards already played in prior tricks (52)
         # - Cards in current trick by relative seat: self, left, across, right (4 * 52 = 208)
@@ -43,7 +43,10 @@ class ContractWhistPlayEnv(gym.Env):
         # - My bid & tricks still needed (2)
         # - Opponents' bids (+1, +2, +3) normalized (3)
         # - Opponents' tricks still needed (+1, +2, +3) normalized (3)
-        self.obs_dim = 52 + 52 + 208 + 5 + 5 + 1 + 4 + 2 + 3 + 3
+        # - Relative seat/suit void matrix (16)
+        # - Unseen remaining suit counts (4)
+        # - Relative seat contract status (8)
+        self.obs_dim = 52 + 52 + 208 + 5 + 5 + 1 + 4 + 2 + 3 + 3 + 16 + 4 + 8
         self.observation_space = spaces.Box(
             low=-1.0, high=1.0, shape=(self.obs_dim,), dtype=np.float32
         )
@@ -78,6 +81,7 @@ class ContractWhistPlayEnv(gym.Env):
 
         self.tricks_won = [0, 0, 0, 0]
         self.played_cards = np.zeros(52, dtype=np.float32)
+        self.void_matrix = np.zeros((4, 4), dtype=np.float32)
 
         # Left of dealer leads first trick
         self.trick_leader = (self.dealer + 1) % 4
@@ -164,6 +168,11 @@ class ContractWhistPlayEnv(gym.Env):
         mask = self.get_action_mask(self.current_player)
         if mask[action] != 1:
             raise ValueError(f"Illegal action {card_to_str(action)} for player {self.current_player}")
+
+        if self.current_trick:
+            led_suit = self.current_trick[0][1] // 13
+            if action // 13 != led_suit:
+                self.void_matrix[self.current_player, led_suit] = 1.0
 
         self.hands[self.current_player].remove(action)
         self.current_trick.append((self.current_player, action))
@@ -254,5 +263,32 @@ class ContractWhistPlayEnv(gym.Env):
             opp_needed = self.bids[opp] - self.tricks_won[opp]
             obs[idx + offset - 1] = np.clip(opp_needed / 13.0, -1.0, 1.0)
         idx += 3
+
+        # 11. Known suit voids, relative seats [me, left, across, right] (16)
+        for offset in range(4):
+            seat = (player + offset) % 4
+            obs[idx + offset * 4 : idx + (offset + 1) * 4] = self.void_matrix[seat]
+        idx += 16
+
+        # 12. Unseen cards remaining by suit (4), including cards on the current trick
+        played_by_suit = np.count_nonzero(self.played_cards.reshape(4, 13), axis=1)
+        current_trick_by_suit = np.zeros(4, dtype=np.int32)
+        for _, card in self.current_trick:
+            current_trick_by_suit[card // 13] += 1
+        hand_by_suit = np.zeros(4, dtype=np.int32)
+        for card in self.hands[player]:
+            hand_by_suit[card // 13] += 1
+        obs[idx : idx + 4] = (
+            13 - played_by_suit - current_trick_by_suit - hand_by_suit
+        ) / 13.0
+        idx += 4
+
+        # 13. Contract status and the fulfilled-contract cliff edge for each seat (8)
+        for offset in range(4):
+            seat = (player + offset) % 4
+            tricks_won = self.tricks_won[seat]
+            bid = self.bids[seat]
+            obs[idx + offset * 2] = max(0, bid - tricks_won) / 13.0
+            obs[idx + offset * 2 + 1] = float(tricks_won >= bid)
 
         return obs

@@ -9,6 +9,7 @@ import torch.optim as optim
 from torch.distributions import Categorical
 
 from src.whist_env import ContractWhistPlayEnv, TRUMP_CYCLE
+from src.train_play import load_play_checkpoint
 
 
 class PlayActorCriticNet(nn.Module):
@@ -16,7 +17,7 @@ class PlayActorCriticNet(nn.Module):
     Exact architecture of Stage 1 card-play policy (loaded frozen to simulate tricks).
     """
 
-    def __init__(self, obs_dim: int = 335, hidden_dim: int = 512):
+    def __init__(self, obs_dim: int = 363, hidden_dim: int = 512):
         super().__init__()
         self.input_layer = nn.Sequential(
             nn.Linear(obs_dim, hidden_dim),
@@ -40,6 +41,7 @@ class PlayActorCriticNet(nn.Module):
         self.act = nn.SiLU()
         self.policy_head = nn.Linear(hidden_dim, 52)
         self.value_head = nn.Linear(hidden_dim, 1)
+        self.void_head = nn.Linear(hidden_dim, 12)
 
     def forward(self, obs: torch.Tensor, action_mask: torch.Tensor):
         h = self.input_layer(obs)
@@ -140,7 +142,7 @@ def bid_rollout_worker(
     play_net = None
     if play_weights is not None:
         play_net = PlayActorCriticNet(obs_dim=env.obs_dim)
-        play_net.load_state_dict(play_weights)
+        load_play_checkpoint(play_net, play_weights)
         play_net.eval()
 
     b_obs_list = []

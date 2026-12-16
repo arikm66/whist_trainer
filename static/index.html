@@ -83,7 +83,7 @@
       </div>
     </div>
 
-    <label>Tap Your Dealt Cards (<span id="handCount">0</span>/13) — During Play, Tap Opponent Cards Played</label>
+    <label>Tap Your Dealt Cards (<span id="handCount">0</span>/13) — During Play, Tap Cards Played in Order</label>
     <div id="deckGrid"></div>
   </div>
 
@@ -101,12 +101,11 @@
     <div class="seats" id="seatBoxes"></div>
 
     <div style="margin-top:10px;">
-      <label>Current Trick on Table (Tap seat order: 1st, 2nd, 3rd card led before your turn)</label>
+      <label>Current Trick on Table (Tap cards in exact play order)</label>
       <div class="row" id="trickDisplay" style="min-height:32px;"></div>
       <div class="row">
         <button class="primary" onclick="getPlayAdvice()">Advise Card to Play</button>
-        <button onclick="clearTrick(true)">Complete Trick (Won by Me)</button>
-        <button onclick="clearTrick(false)">Complete Trick (Won by Opp)</button>
+        <button onclick="completeTrick()">Complete Trick (Auto Winner)</button>
       </div>
     </div>
     <div class="advice-box" id="playAdvice" style="display:none;"></div>
@@ -122,15 +121,24 @@ let state = {
   bidPos: 0,
   hand: new Set(),
   played: new Set(),
-  trick: [], // [{seat, card}]
+  trick: [], // [{isMe, card}]
   bids: [3, 3, 3, 3],
   won: [0, 0, 0, 0],
-  phase: "deal", // "deal" -> "play"
-  bestCard: null,
-  nextTrickSeat: 1
+  phase: "deal",
+  bestCard: null
 };
 
 function cardLabel(c) { return RANKS[c % 13] + SUITS[Math.floor(c / 13)]; }
+
+function getNormalizedTrick() {
+  const myIdx = state.trick.findIndex(t => t.isMe);
+  const k = myIdx === -1 ? state.trick.length : myIdx;
+  return state.trick.map((t, idx) => ({
+    seat: (4 - k + idx) % 4,
+    card: t.card,
+    isMe: t.isMe
+  }));
+}
 
 function renderControls() {
   const tDiv = document.getElementById("trumpBtns");
@@ -158,10 +166,11 @@ function renderControls() {
 function renderDeck() {
   document.getElementById("handCount").textContent = state.hand.size;
   const grid = document.getElementById("deckGrid");
+  const suitOrder = [3, 2, 0, 1]; // Spades, Hearts, Clubs, Diamonds
   let html = "";
-  for (let s = 3; s >= 0; s--) {
+  for (const s of suitOrder) {
     html += `<div class="suit-grid">`;
-    for (let r = 12; r >= 0; r--) {
+    for (let r = 0; r <= 12; r++) { // 2 (0) to Ace (12) left-to-right
       const c = s * 13 + r;
       const isRed = (s === 1 || s === 2) ? "red" : "";
       let cls = `card-btn ${isRed}`;
@@ -191,10 +200,11 @@ function renderSeats() {
   `).join("");
 
   const td = document.getElementById("trickDisplay");
-  if (state.trick.length === 0) {
-    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Empty table (You lead, or tap opponent cards in order)</span>`;
+  const norm = getNormalizedTrick();
+  if (norm.length === 0) {
+    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Empty table (You lead, or tap cards in play order)</span>`;
   } else {
-    td.innerHTML = state.trick.map(t =>
+    td.innerHTML = norm.map(t =>
       `<span class="pill">Seat ${t.seat}: <b>${cardLabel(t.card)}</b></span>`
     ).join("") + `<button style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
   }
@@ -210,14 +220,11 @@ function onCardTap(c) {
       if (state.hand.size === 13) state.phase = "play";
     }
   } else {
-    // Play phase: tapping a card in your hand plays it; tapping an outside card adds it to current trick
     if (state.hand.has(c)) {
       state.hand.delete(c);
-      state.trick.push({ seat: 0, card: c });
-    } else if (!state.played.has(c) && !state.trick.some(t => t.card === c) && state.trick.length < 3) {
-      const seat = (4 - (state.trick.length + 1)) % 4; // relative seats leading up to seat 0
-      state.trick.push({ seat: state.nextTrickSeat, card: c });
-      state.nextTrickSeat = (state.nextTrickSeat % 3) + 1;
+      state.trick.push({ isMe: true, card: c });
+    } else if (!state.played.has(c) && !state.trick.some(t => t.card === c) && state.trick.length < 4) {
+      state.trick.push({ isMe: false, card: c });
     }
   }
   renderAll();
@@ -225,16 +232,35 @@ function onCardTap(c) {
 
 function undoTrickCard() {
   const last = state.trick.pop();
-  if (last && last.seat === 0) state.hand.add(last.card);
+  if (last && last.isMe) state.hand.add(last.card);
   renderAll();
 }
 
-function clearTrick(wonByMe) {
-  for (const t of state.trick) state.played.add(t.card);
+function completeTrick() {
+  const norm = getNormalizedTrick();
+  if (norm.length === 0) return;
+
+  const leadSuit = Math.floor(norm[0].card / 13);
+  let best = norm[0];
+  let bestIsTrump = (Math.floor(best.card / 13) === state.trump);
+
+  for (let i = 1; i < norm.length; i++) {
+    const cur = norm[i];
+    const cSuit = Math.floor(cur.card / 13);
+    const cIsTrump = (cSuit === state.trump);
+    if (cIsTrump && !bestIsTrump) {
+      best = cur; bestIsTrump = true;
+    } else if (cIsTrump && bestIsTrump && (cur.card % 13) > (best.card % 13)) {
+      best = cur;
+    } else if (!bestIsTrump && cSuit === leadSuit && (cur.card % 13) > (best.card % 13)) {
+      best = cur;
+    }
+  }
+
+  state.won[best.seat] += 1;
+  for (const t of norm) state.played.add(t.card);
   state.trick = [];
   state.bestCard = null;
-  state.nextTrickSeat = 1;
-  if (wonByMe) state.won[0] += 1;
   renderAll();
 }
 
@@ -279,10 +305,8 @@ async function getBidAdvice() {
 
 async function getPlayAdvice() {
   if (state.hand.size === 0) { alert("No cards left in hand."); return; }
-  // Normalize trick seats so they lead directly into Seat 0
-  const k = state.trick.length;
-  const normalizedTrick = state.trick.map((t, idx) => ({
-    seat: (4 - k + idx) % 4,
+  const normalizedTrick = getNormalizedTrick().filter(t => !t.isMe).map(t => ({
+    seat: t.seat,
     card: t.card
   }));
 
@@ -315,13 +339,18 @@ async function getPlayAdvice() {
 }
 
 function resetRound() {
+  const trumpCycle = [3, 2, 0, 1, 4]; // Spades, Hearts, Clubs, Diamonds, NT
+  const nextTrumpIdx = (trumpCycle.indexOf(state.trump) + 1) % trumpCycle.length;
+  state.trump = trumpCycle[nextTrumpIdx];
+  state.bidPos = (state.bidPos + 3) % 4; // Deal moves left, so your bid position shifts 1 earlier
+
   state.hand.clear();
   state.played.clear();
   state.trick = [];
+  state.bids = [3, 3, 3, 3];
   state.won = [0, 0, 0, 0];
   state.phase = "deal";
   state.bestCard = null;
-  state.nextTrickSeat = 1;
   document.getElementById("bidAdvice").style.display = "none";
   document.getElementById("playAdvice").style.display = "none";
   renderAll();

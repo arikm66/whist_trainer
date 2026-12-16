@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from src.whist_env import ContractWhistPlayEnv, SUIT_NAMES, RANK_NAMES, card_to_str
-from src.train_play import ActorCriticNet
+from src.train_play import ActorCriticNet, load_play_checkpoint
 from src.train_bid import BiddingNet, build_bid_obs_and_mask
 
 app = FastAPI(title="Contract Whist Live Move Advisor")
@@ -25,8 +25,11 @@ bid_net: Optional[BiddingNet] = None
 def load_models():
     global play_net, bid_net
     if os.path.exists(PLAY_MODEL_PATH):
-        play_net = ActorCriticNet(obs_dim=335).to(DEVICE)
-        play_net.load_state_dict(torch.load(PLAY_MODEL_PATH, map_location=DEVICE, weights_only=True))
+        play_net = ActorCriticNet(obs_dim=ContractWhistPlayEnv().obs_dim).to(DEVICE)
+        load_play_checkpoint(
+            play_net,
+            torch.load(PLAY_MODEL_PATH, map_location=DEVICE, weights_only=True),
+        )
         play_net.eval()
         print(f"Loaded Play Policy from {PLAY_MODEL_PATH} on {DEVICE}")
     else:
@@ -61,6 +64,10 @@ class PlayRequest(BaseModel):
     hand: List[int] = Field(..., description="Remaining card IDs in my hand")
     played_cards: List[int] = Field(default_factory=list, description="Card IDs completed in prior tricks")
     current_trick: List[TrickCard] = Field(default_factory=list, description="Cards on table in current trick")
+    trick_history: List[List[TrickCard]] = Field(
+        default_factory=list,
+        description="Optional completed tricks in play order, for reconstructing known suit voids",
+    )
 
 
 @app.post("/api/advise-bid")
@@ -101,16 +108,12 @@ def advise_bid(req: BidRequest):
     }
 
 
-@app.post("/api/advise-play")
-def advise_play(req: PlayRequest):
-    if play_net is None:
-        raise HTTPException(status_code=503, detail="Card-play model not loaded.")
+def build_play_observation(req: PlayRequest):
     if not req.hand:
         raise HTTPException(status_code=400, detail="Hand is empty.")
     if len(req.current_trick) >= 4:
         raise HTTPException(status_code=400, detail="Current trick already has 4 cards.")
 
-    # Populate ContractWhistPlayEnv directly so obs & legal mask match training 100%
     env = ContractWhistPlayEnv()
     env.trump_suit = req.trump_suit
     env.bids = list(req.bids)
@@ -123,11 +126,37 @@ def advise_play(req: PlayRequest):
     for c in req.played_cards:
         env.played_cards[c] = 1.0
 
+    env.void_matrix = np.zeros((4, 4), dtype=np.float32)
+    for trick in req.trick_history:
+        if len(trick) != 4:
+            raise HTTPException(
+                status_code=400,
+                detail="Each trick_history entry must contain exactly 4 cards.",
+            )
+        led_suit = trick[0].card // 13
+        for trick_card in trick[1:]:
+            if trick_card.card // 13 != led_suit:
+                env.void_matrix[trick_card.seat, led_suit] = 1.0
+
     env.current_trick = [(tc.seat, tc.card) for tc in req.current_trick]
+    if env.current_trick:
+        led_suit = env.current_trick[0][1] // 13
+        for seat, card in env.current_trick[1:]:
+            if card // 13 != led_suit:
+                env.void_matrix[seat, led_suit] = 1.0
     env.current_player = req.my_seat
 
     obs_np = env._get_obs(req.my_seat)
     mask_np = env.get_action_mask(req.my_seat)
+    return obs_np, mask_np
+
+
+@app.post("/api/advise-play")
+def advise_play(req: PlayRequest):
+    if play_net is None:
+        raise HTTPException(status_code=503, detail="Card-play model not loaded.")
+
+    obs_np, mask_np = build_play_observation(req)
 
     with torch.no_grad():
         obs_t = torch.from_numpy(obs_np).unsqueeze(0).to(DEVICE)
