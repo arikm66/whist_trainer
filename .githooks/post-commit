@@ -1,0 +1,15 @@
+#!/bin/bash
+project="whist_trainer"
+
+backup_path="$USERPROFILE/OneDrive/My Documents/Work/web apps backup"
+project_path="D:/web apps/scripts/$project"
+program="C:/Program Files/7-Zip/7z.exe"
+
+zip_file_name="$backup_path/$project/${project}$(date +'_%Y-%m-%d_%H.%M.%S.7z')"
+
+options1="a -t7z"
+
+# Exclude heavy dependencies, caches, and intermediate outputs
+options2='-mx5 -xr!.git -xr!__pycache__ -xr!.pytest_cache -xr!.venv -xr!venv -xr!*.pyc'
+
+"$program" $options1 "$zip_file_name" "$project_path" $options2 | grep -v 'Compressing\|Igor\|Scanning\|^[[:space:]]*$'
