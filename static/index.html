@@ -25,34 +25,71 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     max-width: 760px; margin-inline: auto;
   }
-  h1 { font-size: 1.15rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  h1 {
+    font-size: 1.15rem; margin: 0 0 10px; display: flex; justify-content: space-between;
+    align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .header-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .round-badge {
+    font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid var(--accent);
+  }
+  .round-badge.complete {
+    background: rgba(245, 158, 11, 0.18); color: #fbbf24; border-color: #f59e0b;
+  }
   .panel {
     background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
     padding: 12px; margin-bottom: 12px;
   }
+  .panel.disabled-panel { opacity: 0.58; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
   label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 4px; }
   button {
     background: #334155; color: var(--text); border: 1px solid #475569;
-    border-radius: 8px; padding: 8px 11px; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+    border-radius: 8px; padding: 8px 11px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
   }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
   button.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
   button.primary { background: var(--good); color: #052e16; border-color: var(--good); }
   button.danger { background: #7f1d1d; border-color: #991b1b; }
+  button.ready-glow {
+    box-shadow: 0 0 14px rgba(34, 197, 94, 0.65);
+  }
   .suit-grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; margin-bottom: 6px; }
   .card-btn {
     background: var(--card-bg); color: var(--black); border: 2px solid transparent;
     border-radius: 6px; padding: 7px 0; font-size: 0.78rem; font-weight: 700; text-align: center;
+    cursor: pointer; user-select: none;
   }
   .card-btn.red { color: var(--red); }
   .card-btn.in-hand { border-color: var(--good); background: #dcfce7; transform: translateY(-2px); }
   .card-btn.played { opacity: 0.28; pointer-events: none; }
+  .card-btn.disabled { pointer-events: none; opacity: 0.45; }
   .card-btn.in-trick { border-color: var(--warn); background: #fef3c7; }
   .card-btn.best-move { border-color: var(--good); background: #4ade80; box-shadow: 0 0 12px rgba(74,222,128,0.7); }
   .advice-box {
     background: #0b1120; border: 1px solid var(--accent); border-radius: 10px;
     padding: 10px 12px; margin-top: 8px;
   }
+  .ready-banner {
+    background: rgba(34, 197, 94, 0.12); border: 1px solid var(--good); border-radius: 10px;
+    padding: 9px 12px; margin-top: 10px; display: flex; justify-content: space-between;
+    align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .gameover-banner {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(34, 197, 94, 0.14));
+    border: 1px solid #f59e0b; border-radius: 12px; padding: 14px; margin-bottom: 12px;
+  }
+  .gameover-title { font-size: 1.15rem; font-weight: 800; color: #fbbf24; margin-bottom: 6px; }
+  .standings-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px;
+  }
+  .standing-card {
+    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; text-align: center;
+  }
+  .standing-card.leader { border-color: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.25); }
   .big-rec { font-size: 1.35rem; font-weight: 800; color: var(--good); }
   .pill { display: inline-block; background: #334155; padding: 3px 8px; border-radius: 999px; font-size: 0.78rem; margin-right: 4px; }
   .seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -62,16 +99,58 @@
     width: 48px; background: #1e293b; color: white; border: 1px solid #475569;
     border-radius: 6px; padding: 4px; text-align: center; font-weight: 700;
   }
+  input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
+  .scoreboard-wrap { overflow-x: auto; }
+  table.scoreboard {
+    width: 100%; border-collapse: collapse; font-size: 0.8rem; text-align: center;
+  }
+  table.scoreboard th, table.scoreboard td {
+    padding: 7px 6px; border-bottom: 1px solid var(--border);
+  }
+  table.scoreboard thead th {
+    color: var(--muted); font-size: 0.75rem; font-weight: 700; background: #0f172a;
+  }
+  table.scoreboard tbody tr.current-row {
+    background: rgba(56, 189, 248, 0.08);
+  }
+  table.scoreboard td.round-winner {
+    background: rgba(34, 197, 94, 0.15); color: #86efac; font-weight: 700;
+  }
+  table.scoreboard .score-main { font-weight: 700; font-size: 0.84rem; }
+  table.scoreboard .score-sub {
+    display: block; font-size: 0.69rem; color: var(--muted); font-weight: 500;
+  }
+  table.scoreboard td.round-winner .score-sub { color: #bbf7d0; }
+  table.scoreboard tfoot td {
+    background: #0f172a; font-weight: 800; font-size: 0.9rem; border-top: 2px solid #475569;
+    border-bottom: none; padding: 9px 6px;
+  }
+  table.scoreboard tfoot td.game-winner {
+    background: rgba(245, 158, 11, 0.2); color: #fde68a; border-top-color: #f59e0b;
+  }
+  .winner-badge {
+    display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 999px;
+    font-size: 0.68rem; font-weight: 800; background: #f59e0b; color: #0f172a;
+  }
 </style>
 </head>
 <body>
   <h1>
-    <span>Contract Whist Advisor</span>
-    <button class="danger" onclick="resetRound()">New Round</button>
+    <div class="header-title">
+      <span>Contract Whist Advisor</span>
+      <span class="round-badge" id="roundBadge">Round 1 / 10</span>
+    </div>
+    <div class="header-actions">
+      <button id="finishRoundBtn" onclick="finishAndScoreRound()">Finish &amp; Score Round</button>
+      <button id="resetRoundBtn" onclick="resetCurrentRound()">Reset Current Round</button>
+      <button class="danger" id="newGameBtn" onclick="startNewGame()">New Game</button>
+    </div>
   </h1>
 
+  <div class="gameover-banner" id="gameOverBanner" style="display:none;"></div>
+
   <!-- 1. Round & Trump Setup -->
-  <div class="panel">
+  <div class="panel" id="setupPanel">
     <div class="row" style="justify-content:space-between;">
       <div>
         <label>Trump Suit</label>
@@ -91,45 +170,322 @@
   <div class="panel" id="bidPanel">
     <label>Prior Bids Announced Before You (in order)</label>
     <div class="row" id="priorBidInputs"></div>
-    <button class="primary" onclick="getBidAdvice()">Advise My Bid</button>
+    <button class="primary" id="adviseBidBtn" onclick="getBidAdvice()">Advise My Bid</button>
     <div class="advice-box" id="bidAdvice" style="display:none;"></div>
   </div>
 
   <!-- 3. Play Phase -->
-  <div class="panel">
-    <label>Table Contracts & Tricks Won (You = Seat 0, Left = 1, Across = 2, Right = 3)</label>
+  <div class="panel" id="playPanel">
+    <label>Table Contracts &amp; Tricks Won (You = Seat 0, Left = 1, Across = 2, Right = 3) • <span id="tricksProgress">0 / 13 tricks</span></label>
     <div class="seats" id="seatBoxes"></div>
 
     <div style="margin-top:10px;">
       <label>Current Trick on Table (Tap cards in exact play order)</label>
       <div class="row" id="trickDisplay" style="min-height:32px;"></div>
       <div class="row">
-        <button class="primary" onclick="getPlayAdvice()">Advise Card to Play</button>
-        <button onclick="completeTrick()">Complete Trick (Auto Winner)</button>
+        <button class="primary" id="advisePlayBtn" onclick="getPlayAdvice()">Advise Card to Play</button>
+        <button id="completeTrickBtn" onclick="completeTrick()">Complete Trick (Auto Winner)</button>
       </div>
     </div>
+    <div class="ready-banner" id="roundReadyBanner" style="display:none;">
+      <span style="font-size:0.85rem;font-weight:700;color:#86efac;" id="roundReadyText">All 13 tricks recorded!</span>
+      <button class="primary ready-glow" onclick="finishAndScoreRound()">Finish &amp; Score Round</button>
+    </div>
     <div class="advice-box" id="playAdvice" style="display:none;"></div>
+  </div>
+
+  <!-- 4. Live 10-Round Scoreboard -->
+  <div class="panel" id="scoreboardPanel">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+      <label style="margin:0;font-weight:700;color:var(--text);">10-Round Match Scoreboard</label>
+      <span style="font-size:0.74rem;color:var(--muted);">Exact bid: 10 + won • Missed: won • Format: +pts (bid/won)</span>
+    </div>
+    <div class="scoreboard-wrap">
+      <table class="scoreboard">
+        <thead>
+          <tr>
+            <th>Round</th>
+            <th>Trump</th>
+            <th>You (0)</th>
+            <th>Left (1)</th>
+            <th>Across (2)</th>
+            <th>Right (3)</th>
+          </tr>
+        </thead>
+        <tbody id="scoreboardBody"></tbody>
+        <tfoot id="scoreboardFoot"></tfoot>
+      </table>
+    </div>
   </div>
 
 <script>
 const SUITS = ["♣", "♦", "♥", "♠"];
 const TRUMPS = ["♣ Clubs", "♦ Diam", "♥ Hearts", "♠ Spades", "NT"];
+const TRUMP_CYCLE = [3, 2, 0, 1, 4]; // Spades, Hearts, Clubs, Diamonds, NT
+const TOTAL_ROUNDS = 10;
+const SEAT_NAMES = ["You (0)", "Left (1)", "Across (2)", "Right (3)"];
 const RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+const STORAGE_KEY = "whist_advisor_game_v1";
 
-let state = {
-  trump: 3,
-  bidPos: 0,
-  hand: new Set(),
-  played: new Set(),
-  trick: [], // [{isMe, card}]
-  trickHistory: [],
-  bids: [3, 3, 3, 3],
-  won: [0, 0, 0, 0],
-  phase: "deal",
-  bestCard: null
-};
+function createDefaultGame() {
+  return {
+    roundNumber: 1,
+    initialBidPos: 0,
+    rounds: [],
+    totals: [0, 0, 0, 0],
+    isGameOver: false
+  };
+}
+
+function createDefaultState() {
+  return {
+    trump: TRUMP_CYCLE[0],
+    bidPos: 0,
+    priorBids: [3, 3, 3],
+    hand: new Set(),
+    played: new Set(),
+    trick: [], // [{isMe, card}]
+    trickHistory: [],
+    bids: [3, 3, 3, 3],
+    won: [0, 0, 0, 0],
+    phase: "deal",
+    bestCard: null,
+    bidAdvice: null,
+    playAdvice: null
+  };
+}
+
+let game = createDefaultGame();
+let state = createDefaultState();
+
+function isValidCardId(c) {
+  return Number.isInteger(c) && c >= 0 && c <= 51;
+}
+
+function clampCount(v, fallback = 0) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(13, Math.trunc(n)));
+}
+
+function getLocalStorage() {
+  if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+  if (typeof localStorage !== "undefined" && localStorage) return localStorage;
+  return null;
+}
+
+function saveGameToStorage() {
+  try {
+    const storage = getLocalStorage();
+    if (!storage) return false;
+    const payload = {
+      version: 1,
+      savedAt: Date.now(),
+      game: {
+        roundNumber: game.roundNumber,
+        initialBidPos: game.initialBidPos,
+        rounds: game.rounds.map(r => ({
+          roundNumber: r.roundNumber,
+          trump: r.trump,
+          bids: [...r.bids],
+          won: [...r.won],
+          scores: [...r.scores],
+          roundWinners: [...r.roundWinners]
+        })),
+        totals: [...game.totals],
+        isGameOver: Boolean(game.isGameOver)
+      },
+      state: {
+        trump: state.trump,
+        bidPos: state.bidPos,
+        priorBids: [...state.priorBids],
+        hand: Array.from(state.hand),
+        played: Array.from(state.played),
+        trick: state.trick.map(t => ({ isMe: Boolean(t.isMe), card: t.card })),
+        trickHistory: state.trickHistory.map(tr =>
+          tr.map(tc => ({ seat: tc.seat, card: tc.card }))
+        ),
+        bids: [...state.bids],
+        won: [...state.won],
+        phase: state.phase,
+        bestCard: state.bestCard,
+        bidAdvice: state.bidAdvice,
+        playAdvice: state.playAdvice
+      }
+    };
+    storage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    console.warn("Could not save Whist Advisor game to localStorage:", err);
+    return false;
+  }
+}
+
+function clearSavedGameFromStorage() {
+  try {
+    const storage = getLocalStorage();
+    if (storage) storage.removeItem(STORAGE_KEY);
+  } catch (err) {
+    console.warn("Could not clear Whist Advisor game from localStorage:", err);
+  }
+}
+
+function loadGameFromStorage() {
+  try {
+    const storage = getLocalStorage();
+    if (!storage) return false;
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || parsed.version !== 1) {
+      throw new Error("Unsupported or missing storage schema version.");
+    }
+
+    const g = parsed.game;
+    const s = parsed.state;
+    if (!g || typeof g !== "object" || !s || typeof s !== "object") {
+      throw new Error("Missing game or state object.");
+    }
+    if (!Number.isInteger(g.roundNumber) || g.roundNumber < 1 || g.roundNumber > TOTAL_ROUNDS) {
+      throw new Error("Invalid game.roundNumber.");
+    }
+    if (!Array.isArray(g.rounds) || g.rounds.length > TOTAL_ROUNDS) {
+      throw new Error("Invalid game.rounds.");
+    }
+    if (
+      !Array.isArray(g.totals) ||
+      g.totals.length !== 4 ||
+      !g.totals.every(n => typeof n === "number" && Number.isFinite(n))
+    ) {
+      throw new Error("Invalid game.totals.");
+    }
+    if (!Number.isInteger(s.trump) || s.trump < 0 || s.trump > 4) {
+      throw new Error("Invalid state.trump.");
+    }
+    if (!Number.isInteger(s.bidPos) || s.bidPos < 0 || s.bidPos > 3) {
+      throw new Error("Invalid state.bidPos.");
+    }
+
+    const validatedRounds = g.rounds.map((r, idx) => {
+      if (
+        !r ||
+        typeof r !== "object" ||
+        !Number.isInteger(r.trump) ||
+        r.trump < 0 ||
+        r.trump > 4 ||
+        !Array.isArray(r.bids) ||
+        r.bids.length !== 4 ||
+        !Array.isArray(r.won) ||
+        r.won.length !== 4 ||
+        !Array.isArray(r.scores) ||
+        r.scores.length !== 4 ||
+        !Array.isArray(r.roundWinners)
+      ) {
+        throw new Error(`Invalid round record at index ${idx}.`);
+      }
+      return {
+        roundNumber: Number.isInteger(r.roundNumber) ? r.roundNumber : idx + 1,
+        trump: r.trump,
+        bids: r.bids.map(v => clampCount(v, 3)),
+        won: r.won.map(v => clampCount(v, 0)),
+        scores: r.scores.map(v => (Number.isFinite(Number(v)) ? Number(v) : 0)),
+        roundWinners: r.roundWinners.filter(w => Number.isInteger(w) && w >= 0 && w <= 3)
+      };
+    });
+
+    game = {
+      roundNumber: g.roundNumber,
+      initialBidPos:
+        Number.isInteger(g.initialBidPos) && g.initialBidPos >= 0 && g.initialBidPos <= 3
+          ? g.initialBidPos
+          : 0,
+      rounds: validatedRounds,
+      totals: g.totals.map(n => Number(n)),
+      isGameOver: Boolean(g.isGameOver)
+    };
+
+    state = {
+      trump: s.trump,
+      bidPos: s.bidPos,
+      priorBids:
+        Array.isArray(s.priorBids) && s.priorBids.length === 3
+          ? s.priorBids.map(v => clampCount(v, 3))
+          : [3, 3, 3],
+      hand: Array.isArray(s.hand) ? new Set(s.hand.filter(isValidCardId)) : new Set(),
+      played: Array.isArray(s.played) ? new Set(s.played.filter(isValidCardId)) : new Set(),
+      trick: Array.isArray(s.trick)
+        ? s.trick
+            .filter(t => t && typeof t === "object" && isValidCardId(t.card))
+            .map(t => ({ isMe: Boolean(t.isMe), card: t.card }))
+        : [],
+      trickHistory: Array.isArray(s.trickHistory)
+        ? s.trickHistory
+            .filter(Array.isArray)
+            .map(tr =>
+              tr
+                .filter(
+                  tc =>
+                    tc &&
+                    typeof tc === "object" &&
+                    Number.isInteger(tc.seat) &&
+                    tc.seat >= 0 &&
+                    tc.seat <= 3 &&
+                    isValidCardId(tc.card)
+                )
+                .map(tc => ({ seat: tc.seat, card: tc.card }))
+            )
+        : [],
+      bids:
+        Array.isArray(s.bids) && s.bids.length === 4
+          ? s.bids.map(v => clampCount(v, 3))
+          : [3, 3, 3, 3],
+      won:
+        Array.isArray(s.won) && s.won.length === 4
+          ? s.won.map(v => clampCount(v, 0))
+          : [0, 0, 0, 0],
+      phase: s.phase === "play" || s.phase === "deal" ? s.phase : "deal",
+      bestCard: isValidCardId(s.bestCard) ? s.bestCard : null,
+      bidAdvice:
+        s.bidAdvice && typeof s.bidAdvice === "object" && Array.isArray(s.bidAdvice.rankings)
+          ? s.bidAdvice
+          : null,
+      playAdvice:
+        s.playAdvice && typeof s.playAdvice === "object" && Array.isArray(s.playAdvice.rankings)
+          ? s.playAdvice
+          : null
+    };
+    return true;
+  } catch (err) {
+    console.warn("Could not restore Whist Advisor game from localStorage; resetting to defaults:", err);
+    game = createDefaultGame();
+    state = createDefaultState();
+    return false;
+  }
+}
 
 function cardLabel(c) { return RANKS[c % 13] + SUITS[Math.floor(c / 13)]; }
+
+function getTrumpForRound(roundNumber) {
+  return TRUMP_CYCLE[(roundNumber - 1) % TRUMP_CYCLE.length];
+}
+
+function getTotalWon() {
+  return state.won.reduce((sum, w) => sum + (+w || 0), 0);
+}
+
+function computeRoundScores(bids, won) {
+  return [0, 1, 2, 3].map(p => (won[p] === bids[p] ? 10 + won[p] : won[p]));
+}
+
+function getHighestIndices(values) {
+  const maxVal = Math.max(...values);
+  const winners = [];
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] === maxVal) winners.push(i);
+  }
+  return winners;
+}
 
 function getNormalizedTrick() {
   const myIdx = state.trick.findIndex(t => t.isMe);
@@ -141,15 +497,102 @@ function getNormalizedTrick() {
   }));
 }
 
+function setTrump(i) {
+  if (game.isGameOver) return;
+  state.trump = i;
+  renderAll();
+}
+
+function setBidPos(i) {
+  if (game.isGameOver) return;
+  state.bidPos = i;
+  if (game.roundNumber === 1 && game.rounds.length === 0) {
+    game.initialBidPos = i;
+  }
+  renderAll();
+}
+
+function onPriorBidChange(idx, val) {
+  if (game.isGameOver) return;
+  state.priorBids[idx] = clampCount(val, 0);
+  saveGameToStorage();
+}
+
+function onSeatBidChange(seat, val) {
+  if (game.isGameOver) return;
+  const parsed = Math.max(0, Math.min(13, parseInt(val, 10) || 0));
+  state.bids[seat] = parsed;
+  saveGameToStorage();
+}
+
+function onSeatWonChange(seat, val) {
+  if (game.isGameOver) return;
+  const parsed = Math.max(0, Math.min(13, parseInt(val, 10) || 0));
+  state.won[seat] = parsed;
+  renderHeader();
+  saveGameToStorage();
+}
+
+function renderHeader() {
+  const badge = document.getElementById("roundBadge");
+  const finishBtn = document.getElementById("finishRoundBtn");
+  const resetBtn = document.getElementById("resetRoundBtn");
+  const newGameBtn = document.getElementById("newGameBtn");
+  const readyBanner = document.getElementById("roundReadyBanner");
+  const readyText = document.getElementById("roundReadyText");
+  const tricksProgress = document.getElementById("tricksProgress");
+
+  const totalWon = getTotalWon();
+  tricksProgress.textContent = `${totalWon} / 13 tricks`;
+
+  if (game.isGameOver) {
+    badge.textContent = `Game Complete (${TOTAL_ROUNDS}/${TOTAL_ROUNDS})`;
+    badge.className = "round-badge complete";
+    finishBtn.disabled = true;
+    finishBtn.className = "";
+    resetBtn.disabled = true;
+    newGameBtn.className = "primary ready-glow";
+    readyBanner.style.display = "none";
+  } else {
+    badge.textContent = `Round ${game.roundNumber} / ${TOTAL_ROUNDS}`;
+    badge.className = "round-badge";
+    const canFinish = totalWon === 13;
+    finishBtn.disabled = !canFinish;
+    finishBtn.className = canFinish ? "primary ready-glow" : "";
+    finishBtn.title = canFinish
+      ? `Score Round ${game.roundNumber}`
+      : `Available when tricks won sum to 13 (currently ${totalWon}/13)`;
+    resetBtn.disabled = false;
+    newGameBtn.className = "danger";
+    if (canFinish) {
+      readyText.textContent =
+        game.roundNumber === TOTAL_ROUNDS
+          ? `All 13 tricks recorded — ready to score final Round ${TOTAL_ROUNDS}!`
+          : `All 13 tricks recorded — ready to score Round ${game.roundNumber} & advance to Round ${game.roundNumber + 1}!`;
+      readyBanner.style.display = "flex";
+    } else {
+      readyBanner.style.display = "none";
+    }
+  }
+
+  for (const panelId of ["setupPanel", "bidPanel", "playPanel"]) {
+    document.getElementById(panelId).classList.toggle("disabled-panel", game.isGameOver);
+  }
+  document.getElementById("adviseBidBtn").disabled = game.isGameOver;
+  document.getElementById("advisePlayBtn").disabled = game.isGameOver;
+  document.getElementById("completeTrickBtn").disabled = game.isGameOver || state.trick.length === 0;
+}
+
 function renderControls() {
+  const dis = game.isGameOver ? "disabled" : "";
   const tDiv = document.getElementById("trumpBtns");
   tDiv.innerHTML = TRUMPS.map((t, i) =>
-    `<button class="${state.trump===i?'active':''}" onclick="state.trump=${i};renderAll()">${t}</button>`
+    `<button ${dis} class="${state.trump===i?'active':''}" onclick="setTrump(${i})">${t}</button>`
   ).join("");
 
   const pDiv = document.getElementById("posBtns");
   pDiv.innerHTML = ["1st", "2nd", "3rd", "4th (Dealer)"].map((lbl, i) =>
-    `<button class="${state.bidPos===i?'active':''}" onclick="state.bidPos=${i};renderAll()">${lbl}</button>`
+    `<button ${dis} class="${state.bidPos===i?'active':''}" onclick="setBidPos(${i})">${lbl}</button>`
   ).join("");
 
   const pbDiv = document.getElementById("priorBidInputs");
@@ -158,7 +601,7 @@ function renderControls() {
   } else {
     let html = "";
     for (let i = 0; i < state.bidPos; i++) {
-      html += `<span>Bidder ${i+1}: <input type="number" min="0" max="13" value="3" id="pb_${i}"></span>`;
+      html += `<span>Bidder ${i+1}: <input ${dis} type="number" min="0" max="13" value="${state.priorBids[i]}" id="pb_${i}" oninput="onPriorBidChange(${i}, this.value)" onchange="onPriorBidChange(${i}, this.value)"></span>`;
     }
     pbDiv.innerHTML = html;
   }
@@ -179,6 +622,7 @@ function renderDeck() {
       if (state.played.has(c)) cls += " played";
       if (state.trick.some(t => t.card === c)) cls += " in-trick";
       if (state.bestCard === c) cls += " best-move";
+      if (game.isGameOver) cls += " disabled";
       html += `<div class="${cls}" onclick="onCardTap(${c})">${RANKS[r]}${SUITS[s]}</div>`;
     }
     html += `</div>`;
@@ -187,15 +631,15 @@ function renderDeck() {
 }
 
 function renderSeats() {
-  const names = ["You (0)", "Left (1)", "Across (2)", "Right (3)"];
-  document.getElementById("seatBoxes").innerHTML = names.map((n, i) => `
+  const dis = game.isGameOver ? "disabled" : "";
+  document.getElementById("seatBoxes").innerHTML = SEAT_NAMES.map((n, i) => `
     <div class="seat-card ${i===0?'me':''}">
       <div style="font-size:0.78rem;font-weight:700;margin-bottom:4px;">${n}</div>
       <div style="font-size:0.75rem;color:var(--muted);">Bid:
-        <input type="number" min="0" max="13" value="${state.bids[i]}" onchange="state.bids[${i}]=+this.value">
+        <input ${dis} type="number" min="0" max="13" value="${state.bids[i]}" oninput="onSeatBidChange(${i}, this.value)" onchange="onSeatBidChange(${i}, this.value)">
       </div>
       <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">Won:
-        <input type="number" min="0" max="13" value="${state.won[i]}" onchange="state.won[${i}]=+this.value">
+        <input ${dis} type="number" min="0" max="13" value="${state.won[i]}" oninput="onSeatWonChange(${i}, this.value)" onchange="onSeatWonChange(${i}, this.value)">
       </div>
     </div>
   `).join("");
@@ -203,15 +647,111 @@ function renderSeats() {
   const td = document.getElementById("trickDisplay");
   const norm = getNormalizedTrick();
   if (norm.length === 0) {
-    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">Empty table (You lead, or tap cards in play order)</span>`;
+    td.innerHTML = `<span style="color:var(--muted);font-size:0.82rem;">${
+      game.isGameOver
+        ? "Match complete — click New Game to start another 10-round match"
+        : "Empty table (You lead, or tap cards in play order)"
+    }</span>`;
   } else {
     td.innerHTML = norm.map(t =>
       `<span class="pill">Seat ${t.seat}: <b>${cardLabel(t.card)}</b></span>`
-    ).join("") + `<button style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
+    ).join("") + `<button ${dis} style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
+  }
+}
+
+function renderScoreboard() {
+  const tbody = document.getElementById("scoreboardBody");
+  const tfoot = document.getElementById("scoreboardFoot");
+  const banner = document.getElementById("gameOverBanner");
+
+  let rowsHtml = "";
+  for (let r = 1; r <= TOTAL_ROUNDS; r++) {
+    const rec = game.rounds[r - 1];
+    const isCurrent = !game.isGameOver && r === game.roundNumber;
+    const scheduledTrump = rec ? rec.trump : (isCurrent ? state.trump : getTrumpForRound(r));
+    rowsHtml += `<tr class="${isCurrent ? 'current-row' : ''}">`;
+    rowsHtml += `<td style="font-weight:700;">${r}${isCurrent ? ' <span style="color:var(--accent);font-size:0.7rem;">●</span>' : ''}</td>`;
+    rowsHtml += `<td>${TRUMPS[scheduledTrump]}</td>`;
+
+    if (rec) {
+      for (let s = 0; s < 4; s++) {
+        const isWin = rec.roundWinners.includes(s);
+        rowsHtml += `<td class="${isWin ? 'round-winner' : ''}">
+          <span class="score-main">+${rec.scores[s]}${isWin ? ' ★' : ''}</span>
+          <span class="score-sub">(${rec.bids[s]}/${rec.won[s]})</span>
+        </td>`;
+      }
+    } else {
+      for (let s = 0; s < 4; s++) {
+        rowsHtml += `<td style="color:var(--muted);">—</td>`;
+      }
+    }
+    rowsHtml += `</tr>`;
+  }
+  tbody.innerHTML = rowsHtml;
+
+  const gameWinners = game.isGameOver ? getHighestIndices(game.totals) : [];
+  let footHtml = `<tr>
+    <td>Total</td>
+    <td style="font-size:0.75rem;color:var(--muted);font-weight:600;">${game.rounds.length}/${TOTAL_ROUNDS}</td>`;
+  for (let s = 0; s < 4; s++) {
+    const isChamp = gameWinners.includes(s);
+    footHtml += `<td class="${isChamp ? 'game-winner' : ''}">
+      <div>${game.totals[s]}</div>
+      ${isChamp ? `<div class="winner-badge">🏆 Winner</div>` : ""}
+    </td>`;
+  }
+  footHtml += `</tr>`;
+  tfoot.innerHTML = footHtml;
+
+  if (game.isGameOver) {
+    const winnerNames = gameWinners.map(i => SEAT_NAMES[i]).join(" & ");
+    const topScore = game.totals[gameWinners[0]];
+    const standings = [0, 1, 2, 3]
+      .map(s => ({
+        seat: s,
+        name: SEAT_NAMES[s],
+        total: game.totals[s],
+        roundsWon: game.rounds.filter(r => r.roundWinners.includes(s)).length,
+        exactBids: game.rounds.filter(r => r.bids[s] === r.won[s]).length
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    let rank = 1;
+    standings.forEach((entry, idx) => {
+      if (idx > 0 && entry.total < standings[idx - 1].total) rank = idx + 1;
+      entry.rank = rank;
+    });
+
+    banner.style.display = "block";
+    banner.innerHTML = `
+      <div class="gameover-title">
+        🏆 ${gameWinners.length > 1 ? "Game Winners (Tie)" : "Game Winner"}: ${winnerNames} — ${topScore} pts!
+      </div>
+      <div style="font-size:0.82rem;color:var(--text);">
+        All 10 rounds completed. Card and trick controls are locked — click <b>New Game</b> to start a new match.
+      </div>
+      <div class="standings-grid">
+        ${standings.map(st => `
+          <div class="standing-card ${st.rank === 1 ? 'leader' : ''}">
+            <div style="font-size:0.75rem;color:var(--muted);font-weight:700;">#${st.rank} ${st.rank === 1 ? '🏆' : ''}</div>
+            <div style="font-size:0.85rem;font-weight:800;margin:2px 0;">${st.name}</div>
+            <div style="font-size:1.05rem;font-weight:800;color:var(--good);">${st.total} pts</div>
+            <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">
+              ${st.exactBids}/10 contracts • ${st.roundsWon} rd win${st.roundsWon === 1 ? "" : "s"}
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  } else {
+    banner.style.display = "none";
+    banner.innerHTML = "";
   }
 }
 
 function onCardTap(c) {
+  if (game.isGameOver) return;
   state.bestCard = null;
   if (state.phase === "deal") {
     if (state.hand.has(c)) {
@@ -232,12 +772,14 @@ function onCardTap(c) {
 }
 
 function undoTrickCard() {
+  if (game.isGameOver) return;
   const last = state.trick.pop();
   if (last && last.isMe) state.hand.add(last.card);
   renderAll();
 }
 
 function completeTrick() {
+  if (game.isGameOver) return;
   const norm = getNormalizedTrick();
   if (norm.length === 0) return;
 
@@ -266,7 +808,44 @@ function completeTrick() {
   renderAll();
 }
 
+function renderAdvice() {
+  const bidBox = document.getElementById("bidAdvice");
+  if (state.bidAdvice && !game.isGameOver) {
+    const data = state.bidAdvice;
+    bidBox.style.display = "block";
+    bidBox.innerHTML = `
+      <div class="big-rec">Recommended Bid: ${data.recommended_bid} (${data.confidence}%)</div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+        Est. Round Score: <b>${data.expected_value} pts</b>
+        ${data.forbidden_bid !== null && data.forbidden_bid !== undefined ? ` • Forbidden (Screw Dealer): <b>${data.forbidden_bid}</b>` : ""}
+      </div>
+      <div style="margin-top:6px;">
+        ${data.rankings.map(r => `<span class="pill">Bid ${r.bid}: ${r.prob}%</span>`).join("")}
+      </div>
+    `;
+  } else {
+    bidBox.style.display = "none";
+    bidBox.innerHTML = "";
+  }
+
+  const playBox = document.getElementById("playAdvice");
+  if (state.playAdvice && !game.isGameOver) {
+    const data = state.playAdvice;
+    playBox.style.display = "block";
+    playBox.innerHTML = `
+      <div class="big-rec">Play: ${data.recommended_label} (${data.confidence}%)</div>
+      <div style="margin-top:6px;">
+        ${data.rankings.slice(0, 5).map(r => `<span class="pill">${r.label}: ${r.prob}%</span>`).join("")}
+      </div>
+    `;
+  } else {
+    playBox.style.display = "none";
+    playBox.innerHTML = "";
+  }
+}
+
 async function getBidAdvice() {
+  if (game.isGameOver) return;
   if (state.hand.size !== 13) {
     alert(`Select all 13 cards first (currently ${state.hand.size}).`);
     return;
@@ -290,22 +869,12 @@ async function getBidAdvice() {
 
   state.bids[0] = data.recommended_bid;
   state.phase = "play";
-  const box = document.getElementById("bidAdvice");
-  box.style.display = "block";
-  box.innerHTML = `
-    <div class="big-rec">Recommended Bid: ${data.recommended_bid} (${data.confidence}%)</div>
-    <div style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
-      Est. Round Score: <b>${data.expected_value} pts</b>
-      ${data.forbidden_bid !== null ? ` • Forbidden (Screw Dealer): <b>${data.forbidden_bid}</b>` : ""}
-    </div>
-    <div style="margin-top:6px;">
-      ${data.rankings.map(r => `<span class="pill">Bid ${r.bid}: ${r.prob}%</span>`).join("")}
-    </div>
-  `;
-  renderSeats();
+  state.bidAdvice = data;
+  renderAll();
 }
 
 async function getPlayAdvice() {
+  if (game.isGameOver) return;
   if (state.hand.size === 0) { alert("No cards left in hand."); return; }
   const normalizedTrick = getNormalizedTrick().filter(t => !t.isMe).map(t => ({
     seat: t.seat,
@@ -330,23 +899,12 @@ async function getPlayAdvice() {
   if (!res.ok) { alert(data.detail); return; }
 
   state.bestCard = data.recommended_card;
-  const box = document.getElementById("playAdvice");
-  box.style.display = "block";
-  box.innerHTML = `
-    <div class="big-rec">Play: ${data.recommended_label} (${data.confidence}%)</div>
-    <div style="margin-top:6px;">
-      ${data.rankings.slice(0, 5).map(r => `<span class="pill">${r.label}: ${r.prob}%</span>`).join("")}
-    </div>
-  `;
-  renderDeck();
+  state.playAdvice = data;
+  renderAll();
 }
 
-function resetRound() {
-  const trumpCycle = [3, 2, 0, 1, 4]; // Spades, Hearts, Clubs, Diamonds, NT
-  const nextTrumpIdx = (trumpCycle.indexOf(state.trump) + 1) % trumpCycle.length;
-  state.trump = trumpCycle[nextTrumpIdx];
-  state.bidPos = (state.bidPos + 3) % 4; // Deal moves left, so your bid position shifts 1 earlier
-
+function clearRoundBoard() {
+  state.priorBids = [3, 3, 3];
   state.hand.clear();
   state.played.clear();
   state.trick = [];
@@ -355,13 +913,89 @@ function resetRound() {
   state.won = [0, 0, 0, 0];
   state.phase = "deal";
   state.bestCard = null;
-  document.getElementById("bidAdvice").style.display = "none";
-  document.getElementById("playAdvice").style.display = "none";
+  state.bidAdvice = null;
+  state.playAdvice = null;
+}
+
+function finishAndScoreRound() {
+  if (game.isGameOver) return;
+  const totalWon = getTotalWon();
+  if (totalWon !== 13) {
+    alert(`Tricks won across all 4 seats must sum to 13 before scoring (currently ${totalWon}).`);
+    return;
+  }
+
+  const r = game.roundNumber;
+  if (r === 1 && game.rounds.length === 0) {
+    game.initialBidPos = state.bidPos;
+  }
+
+  const bidsSnapshot = [...state.bids];
+  const wonSnapshot = [...state.won];
+  const scores = computeRoundScores(bidsSnapshot, wonSnapshot);
+  const roundWinners = getHighestIndices(scores);
+
+  game.rounds.push({
+    roundNumber: r,
+    trump: state.trump,
+    bids: bidsSnapshot,
+    won: wonSnapshot,
+    scores,
+    roundWinners
+  });
+
+  for (let i = 0; i < 4; i++) {
+    game.totals[i] += scores[i];
+  }
+
+  if (r >= TOTAL_ROUNDS) {
+    game.isGameOver = true;
+    state.trick = [];
+    state.bestCard = null;
+    state.bidAdvice = null;
+    state.playAdvice = null;
+  } else {
+    game.roundNumber = r + 1;
+    state.trump = getTrumpForRound(game.roundNumber);
+    state.bidPos = (state.bidPos + 3) % 4;
+    clearRoundBoard();
+  }
+
   renderAll();
 }
 
-function renderAll() { renderControls(); renderDeck(); renderSeats(); }
-renderAll();
+function resetCurrentRound() {
+  if (game.isGameOver) return;
+  state.trump = getTrumpForRound(game.roundNumber);
+  clearRoundBoard();
+  renderAll();
+}
+
+function startNewGame() {
+  game = createDefaultGame();
+  state = createDefaultState();
+  clearSavedGameFromStorage();
+  renderAll({ skipSave: true });
+}
+
+function resetRound() {
+  resetCurrentRound();
+}
+
+function renderAll(opts = {}) {
+  renderHeader();
+  renderControls();
+  renderDeck();
+  renderSeats();
+  renderAdvice();
+  renderScoreboard();
+  if (!opts.skipSave) {
+    saveGameToStorage();
+  }
+}
+
+loadGameFromStorage();
+renderAll({ skipSave: true });
 </script>
 </body>
 </html>
