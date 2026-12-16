@@ -969,7 +969,7 @@ function renderHeader() {
 
   const activeGame = appMode === "sim" ? simGame : game;
   const totalWon = getTotalWon();
-  tricksProgress.textContent = `${totalWon} / 13 tricks`;
+  tricksProgress.innerHTML = `${totalWon} / 13 tricks • ${formatBidsSummary(state.bids)}`;
 
   const canFinish =
     appMode === "sim"
@@ -1652,9 +1652,17 @@ async function playSimCard(card) {
   }
 }
 
+function formatBidsSummary(bids) {
+  const totalBids = (bids || []).reduce((a, b) => a + (b ?? 0), 0);
+  const diff = totalBids - 13;
+  const signedDiff = diff > 0 ? `+${diff}` : `${diff}`;
+  const color = diff > 0 ? "#fbbf24" : diff < 0 ? "#38bdf8" : "#4ade80";
+  return `Bids: <b>${totalBids}</b> (<span style="color:${color};font-weight:700;">${signedDiff}</span>)`;
+}
+
 function renderPlayedCardSlot({ seat, card, isWinner = false, orderIndex = null }) {
   const suit = Math.floor(card / 13);
-  const isRed = suit === 1 || suit === 3;
+  const isRed = suit === 1 || suit === 2;
   const orderLabel = orderIndex !== null ? ` · ${["1st", "2nd", "3rd", "4th"][orderIndex] || `${orderIndex + 1}`}` : "";
   const seatLabel = `${SEAT_NAMES[seat]}${orderLabel}${isWinner ? " ★" : ""}`;
   return `
@@ -1825,7 +1833,8 @@ function renderSimView() {
 
   // Seats & Tricks Won
   const totalTricks = ss ? ss.tricks_won.reduce((a, b) => a + b, 0) : 0;
-  document.getElementById("simTricksProgress").textContent = `${totalTricks} / 13 tricks`;
+  const simBidsHtml = ss ? ` • ${formatBidsSummary(ss.bids)}` : "";
+  document.getElementById("simTricksProgress").innerHTML = `${totalTricks} / 13 tricks${simBidsHtml}`;
   document.getElementById("simSeatBoxes").innerHTML = SEAT_NAMES.map((n, i) => {
     const bidVal = ss && ss.bids[i] !== null && ss.bids[i] !== undefined ? ss.bids[i] : "—";
     const wonVal = ss ? ss.tricks_won[i] : 0;
