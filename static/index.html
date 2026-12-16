@@ -79,6 +79,23 @@
   .card-btn.disabled { pointer-events: none; opacity: 0.45; }
   .card-btn.in-trick { border-color: var(--warn); background: #fef3c7; }
   .card-btn.best-move { border-color: var(--good); background: #4ade80; box-shadow: 0 0 12px rgba(74,222,128,0.7); }
+  .played-card-slot {
+    display: inline-flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .played-card-seat {
+    font-size: 0.7rem; color: var(--muted); font-weight: 600; white-space: nowrap;
+  }
+  .played-card-tile {
+    background: var(--card-bg); color: var(--black); border: 2px solid transparent;
+    border-radius: 6px; padding: 6px 10px; min-width: 38px; font-size: 0.82rem;
+    font-weight: 700; text-align: center; user-select: none;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .played-card-tile.red { color: var(--red); }
+  .played-card-slot.winner .played-card-seat { color: #86efac; font-weight: 700; }
+  .played-card-slot.winner .played-card-tile {
+    border-color: var(--good); box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
+  }
   .advice-box {
     background: #0b1120; border: 1px solid var(--accent); border-radius: 10px;
     padding: 10px 12px; margin-top: 8px;
@@ -982,8 +999,8 @@ function renderSeats() {
         : "Empty table (You lead, or tap cards in play order)"
     }</span>`;
   } else {
-    td.innerHTML = norm.map(t =>
-      `<span class="pill">Seat ${t.seat}: <b>${cardLabel(t.card)}</b></span>`
+    td.innerHTML = norm.map((t, idx) =>
+      renderPlayedCardSlot({ seat: t.seat, card: t.card, orderIndex: idx })
     ).join("") + `<button ${dis} style="padding:3px 8px;font-size:0.75rem;" onclick="undoTrickCard()">Undo</button>`;
   }
 }
@@ -1547,6 +1564,19 @@ async function playSimCard(card) {
   }
 }
 
+function renderPlayedCardSlot({ seat, card, isWinner = false, orderIndex = null }) {
+  const suit = Math.floor(card / 13);
+  const isRed = suit === 1 || suit === 3;
+  const orderLabel = orderIndex !== null ? ` · ${["1st", "2nd", "3rd", "4th"][orderIndex] || `${orderIndex + 1}`}` : "";
+  const seatLabel = `${SEAT_NAMES[seat]}${orderLabel}${isWinner ? " ★" : ""}`;
+  return `
+    <div class="played-card-slot${isWinner ? " winner" : ""}">
+      <div class="played-card-seat">${seatLabel}</div>
+      <div class="played-card-tile${isRed ? " red" : ""}">${cardLabel(card)}</div>
+    </div>
+  `;
+}
+
 function toggleSimAiHands() {
   simShowAiHands = !simShowAiHands;
   renderSimView();
@@ -1718,15 +1748,15 @@ function renderSimView() {
       <div style="color:var(--muted);margin-bottom:4px;">
         Previous Trick ${trickNo ? `#${trickNo}` : ""} — Won by <b style="color:#86efac;">${SEAT_NAMES[lct.winner]}</b>:
       </div>
-      <div>
+      <div class="row" style="gap:10px;align-items:flex-end;">
         ${lct.cards
-          .map(
-            tc =>
-              `<span class="pill" style="${
-                tc.seat === lct.winner ? "border:1px solid var(--good);color:#bbf7d0;" : ""
-              }">${SEAT_NAMES[tc.seat]}: <b>${cardLabel(tc.card)}</b>${
-                tc.seat === lct.winner ? " ★" : ""
-              }</span>`
+          .map((tc, idx) =>
+            renderPlayedCardSlot({
+              seat: tc.seat,
+              card: tc.card,
+              isWinner: tc.seat === lct.winner,
+              orderIndex: idx
+            })
           )
           .join("")}
       </div>
@@ -1741,13 +1771,13 @@ function renderSimView() {
   if (simTrickHold) {
     td.innerHTML =
       simTrickHold.cards
-        .map(
-          tc =>
-            `<span class="pill" style="${
-              tc.seat === simTrickHold.winner ? "border:1px solid var(--good);color:#bbf7d0;" : ""
-            }">${SEAT_NAMES[tc.seat]}: <b>${cardLabel(tc.card)}</b>${
-              tc.seat === simTrickHold.winner ? " ★" : ""
-            }</span>`
+        .map((tc, idx) =>
+          renderPlayedCardSlot({
+            seat: tc.seat,
+            card: tc.card,
+            isWinner: tc.seat === simTrickHold.winner,
+            orderIndex: idx
+          })
         )
         .join("") +
       `<span style="font-size:0.78rem;color:#86efac;margin-left:4px;font-weight:700;">Trick won by ${SEAT_NAMES[simTrickHold.winner]}</span>`;
@@ -1763,7 +1793,7 @@ function renderSimView() {
     const ledSuit = SUITS[Math.floor(ss.current_trick[0].card / 13)];
     td.innerHTML =
       ss.current_trick
-        .map(tc => `<span class="pill">${SEAT_NAMES[tc.seat]}: <b>${cardLabel(tc.card)}</b></span>`)
+        .map((tc, idx) => renderPlayedCardSlot({ seat: tc.seat, card: tc.card, orderIndex: idx }))
         .join("") +
       `<span style="font-size:0.78rem;color:var(--accent);margin-left:4px;">Your turn (Led: ${ledSuit})</span>`;
   }
