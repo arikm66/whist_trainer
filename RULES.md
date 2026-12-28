@@ -36,20 +36,37 @@ Trump is determined automatically by a fixed 5-step cyclic rotation across the *
 
 ---
 
-## 3. Bidding Rules ("Screw the Dealer")
+## 3. Trump-Selection Bidding Round (Pre-Bidding + Frisch)
 
-1. **Bidding Order:** Starts with the player immediately to the left of the dealer (`(dealer + 1) % 4`) and proceeds clockwise, ending with the dealer.
-2. **Valid Bid Range:** Each player bids an integer number of tricks they expect to win in that round, from `0` to `13`.
-3. **Dealer Restriction ("Screw the Dealer"):**
-   * The 4th and final bidder (the dealer) is prohibited from bidding the number that would make the sum of all 4 bids equal `13`.
+Before the standard `0..13` trick-bidding round, a trump-selection auction determines the round's trump suit and opening contract:
+
+1. **Auction Order:** Starts with the player immediately to the left of the dealer (`(dealer + 1) % 4`) and rotates clockwise.
+2. **Valid Actions:** On each turn, a player either **passes** or places a **strictly higher bid** consisting of `(tricks, trump_suit)`:
+   * **Minimum Bid:** **5** tricks (`5..13`).
+   * **Trump Strength Order (lowest → highest):** **Clubs (`0`) < Diamonds (`1`) < Hearts (`2`) < Spades (`3`) < No-Trump (`4`)**.
+   * A new bid is strictly higher if it has **more tricks**, or the **same number of tricks with a stronger trump suit**.
+3. **Auction End:** Once **3 consecutive players pass** after a valid bid, that last bidder wins the contract, and their chosen `trump_suit` becomes the round's trump.
+4. **Frisch (All 4 Pass):**
+   * If all 4 players pass at the beginning of the trump-selection auction (no bid placed), **Frisch** is triggered.
+   * Every player simultaneously passes **exactly 3 cards** clockwise to the next player (`(p + 1) % 4`), and the trump-selection auction restarts with the new hands.
+
+---
+
+## 4. Standard Bidding Rules ("Screw the Dealer")
+
+1. **Winner's Optional Raise:** Immediately after winning the trump-selection auction, the winner gets **one final chance to raise their trick bid** (from their winning `tricks` up to `13`) while keeping the won `trump_suit` unchanged. They cannot lower their bid or change the suit. Their contract bid is then **locked** at that number.
+2. **Bidding Order for Remaining Players:** The standard bidding round resumes with the player **immediately clockwise (to the left) of the trump-auction winner**, and continues clockwise for the other 2 players.
+3. **Valid Bid Range:** Each of the remaining 3 players bids an integer number of tricks they expect to win in that round, from `0` to `13`.
+4. **Dealer Restriction ("Screw the Dealer"):**
+   * The **last of those 3 remaining bidders** is prohibited from bidding the number that would make the sum of all 4 bids equal `13`.
    * Formally:
-     $$\text{bid}_{\text{dealer}} \neq 13 - \sum_{i=1}^{3} \text{bid}_i$$
-   * If $13 - \sum_{i=1}^{3} \text{bid}_i$ falls outside `[0, 13]` (i.e., the first three players already bid more than 13 combined), the dealer may bid any integer in `[0, 13]`.
+     $$\text{bid}_{\text{last}} \neq 13 - \left(\text{bid}_{\text{winner}} + \sum_{i=1}^{2} \text{bid}_i\right)$$
+   * If that forbidden value falls outside `[0, 13]` (i.e., the first three players already bid more than 13 combined), the last bidder may bid any integer in `[0, 13]`.
    * This guarantees that the total tricks bid never equals the 13 tricks available, forcing at least one player to fail their contract every round.
 
 ---
 
-## 4. Trick-Taking Play Rules
+## 5. Trick-Taking Play Rules
 
 1. **Opening Lead:** The player to the left of the dealer (`(dealer + 1) % 4`) leads the first trick with any card in their hand.
 2. **Following Suit:** Players act in clockwise order. Each player **must** play a card of the led suit if they hold at least one card of that suit.
