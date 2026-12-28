@@ -168,6 +168,7 @@ def trump_bid_rollout_worker(
     total_seats = 0
     total_frisch = 0
     winning_tricks_sum = 0
+    suit_counts = np.zeros(5, dtype=np.int64)
 
     with torch.no_grad():
         for _ in range(num_hands):
@@ -252,6 +253,7 @@ def trump_bid_rollout_worker(
 
             winning_tricks, trump_suit = action_to_trump_bid(winning_action)
             winning_tricks_sum += winning_tricks
+            suit_counts[trump_suit] += 1
 
             # 1) Winner's optional final raise using frozen BiddingNet (same trump_suit, >= winning_tricks)
             if bid_net is not None:
@@ -328,6 +330,7 @@ def trump_bid_rollout_worker(
         "total_seats": total_seats,
         "total_frisch": total_frisch,
         "winning_tricks_sum": winning_tricks_sum,
+        "suit_counts": suit_counts,
         "num_hands": num_hands,
     }
 
@@ -339,9 +342,11 @@ def train_trump_bidding(
     lr: float = 1e-4,
     ppo_epochs: int = 4,
     batch_size: int = 1024,
+    entropy_coef_start: float = 0.05,
+    entropy_coef_end: float = 0.015,
     bid_model_path: str = "models/bid_policy_best.pt",
     play_model_path: str = "models/play_policy_best.pt",
-    resume_trump_bid_path: str | None = "models/trump_bid_policy_best.pt",
+    resume_trump_bid_path: str | None = None,
     save_dir: str = "models",
 ):
     os.makedirs(save_dir, exist_ok=True)
@@ -399,6 +404,8 @@ def train_trump_bidding(
 
             n_samples = obs.shape[0]
             indices = np.arange(n_samples)
+            frac = (it - 1) / max(1, total_iterations - 1) if total_iterations > 1 else 1.0
+            entropy_coef = entropy_coef_start + frac * (entropy_coef_end - entropy_coef_start)
 
             trump_bid_model.train()
             for _ in range(ppo_epochs):
@@ -416,7 +423,7 @@ def train_trump_bidding(
                     policy_loss = -torch.min(surr1, surr2).mean()
                     value_loss = 0.5 * ((new_values - returns[mb_idx]) ** 2).mean()
 
-                    loss = policy_loss + 0.5 * value_loss - 0.015 * entropy
+                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy
 
                     optimizer.zero_grad()
                     loss.backward()
@@ -428,6 +435,8 @@ def train_trump_bidding(
             total_frisch = sum(r["total_frisch"] for r in results)
             total_hands = sum(r["num_hands"] for r in results)
             winning_tricks_sum = sum(r["winning_tricks_sum"] for r in results)
+            total_suit_counts = np.sum([r["suit_counts"] for r in results], axis=0)
+            suit_pcts = 100.0 * total_suit_counts / max(1, total_hands)
 
             avg_score = total_score / max(1, total_seats)
             avg_win_tricks = winning_tricks_sum / max(1, total_hands)
@@ -439,7 +448,8 @@ def train_trump_bidding(
                 f"Avg Score: {avg_score:+.3f}/seat | "
                 f"Avg Win Bid: {avg_win_tricks:.2f} | "
                 f"Frisch/Hand: {frisch_rate:.2f} | "
-                f"Steps: {n_samples} | {dt:.1f}s"
+                f"Suits: C {suit_pcts[0]:.0f}% D {suit_pcts[1]:.0f}% H {suit_pcts[2]:.0f}% S {suit_pcts[3]:.0f}% NT {suit_pcts[4]:.0f}% | "
+                f"Ent: {entropy_coef:.3f} | Steps: {n_samples} | {dt:.1f}s"
             )
 
             if avg_score > best_avg_score:
