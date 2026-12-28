@@ -32,6 +32,52 @@ def trump_bid_to_action(tricks: int, trump_suit: int) -> int:
     return 1 + (tricks - 5) * 5 + trump_suit
 
 
+def permute_suit_batch(
+    obs: torch.Tensor,
+    masks: torch.Tensor,
+    actions: torch.Tensor,
+    rng: np.random.Generator,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray]:
+    """
+    Randomly permutes the 4 trump suits (0=C, 1=D, 2=H, 3=S), keeping 4=NT fixed,
+    on opening-auction samples (obs[:, 62] == 0).
+    Returns (perm_obs, perm_masks, perm_actions, perm).
+    """
+    perm = rng.permutation(4)  # new_suit = perm[old_suit]
+    inv_perm = np.argsort(perm)  # old_suit = inv_perm[new_suit]
+
+    perm_obs = obs.clone()
+    perm_masks = masks.clone()
+    perm_actions = actions.clone()
+
+    open_idx = (obs[:, 62] == 0).nonzero(as_tuple=True)[0]
+    if open_idx.numel() == 0:
+        return perm_obs, perm_masks, perm_actions, perm
+
+    # Permute 52-card hand vector (4 blocks of 13 cards)
+    hand_view = obs[open_idx, :52].view(-1, 4, 13)
+    perm_obs[open_idx, :52] = hand_view[:, inv_perm, :].reshape(-1, 52)
+
+    # Permute legal mask suit slots across each tricks level 5..13 (5 actions per level: C, D, H, S, NT)
+    mask_view = masks[open_idx, 1:46].view(-1, 9, 5)
+    suit_perm_5 = np.append(inv_perm, 4)
+    perm_masks[open_idx, 1:46] = mask_view[:, :, suit_perm_5].reshape(-1, 45)
+
+    # Remap non-PASS actions whose trump suit is 0..3
+    act_open = actions[open_idx]
+    non_pass = act_open > 0
+    if non_pass.any():
+        np_acts = act_open[non_pass] - 1
+        tricks_idx = torch.div(np_acts, 5, rounding_mode="floor")
+        suit_idx = np_acts % 5
+        suit_map = torch.tensor([int(perm[0]), int(perm[1]), int(perm[2]), int(perm[3]), 4], device=actions.device)
+        new_suit_idx = suit_map[suit_idx]
+        act_open[non_pass] = 1 + tricks_idx * 5 + new_suit_idx
+        perm_actions[open_idx] = act_open
+
+    return perm_obs, perm_masks, perm_actions, perm
+
+
 def select_frisch_cards(hand: set[int], rng: np.random.Generator) -> list[int]:
     """
     Pluggable helper for Frisch card selection: returns 3 cards to pass clockwise.
@@ -406,15 +452,20 @@ def train_trump_bidding(
             indices = np.arange(n_samples)
             frac = (it - 1) / max(1, total_iterations - 1) if total_iterations > 1 else 1.0
             entropy_coef = entropy_coef_start + frac * (entropy_coef_end - entropy_coef_start)
+            sym_rng = np.random.default_rng()
 
             trump_bid_model.train()
             for _ in range(ppo_epochs):
                 np.random.shuffle(indices)
                 for start in range(0, n_samples, batch_size):
                     mb_idx = indices[start : start + batch_size]
-                    logits, new_values = trump_bid_model(obs[mb_idx], masks[mb_idx])
+                    mb_obs = obs[mb_idx]
+                    mb_masks = masks[mb_idx]
+                    mb_actions = actions[mb_idx]
+
+                    logits, new_values = trump_bid_model(mb_obs, mb_masks)
                     dist = Categorical(logits=logits)
-                    new_logprobs = dist.log_prob(actions[mb_idx])
+                    new_logprobs = dist.log_prob(mb_actions)
                     entropy = dist.entropy().mean()
 
                     ratio = torch.exp(new_logprobs - old_logprobs[mb_idx])
@@ -423,7 +474,28 @@ def train_trump_bidding(
                     policy_loss = -torch.min(surr1, surr2).mean()
                     value_loss = 0.5 * ((new_values - returns[mb_idx]) ** 2).mean()
 
-                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy
+                    # Suit-symmetry consistency loss on opening-auction states (obs[:, 62] == 0)
+                    sym_loss = torch.tensor(0.0, device=device)
+                    open_mask = mb_obs[:, 62] == 0
+                    if open_mask.any():
+                        o_obs = mb_obs[open_mask]
+                        o_masks = mb_masks[open_mask]
+                        o_acts = mb_actions[open_mask]
+                        perm_obs, perm_masks, _, perm = permute_suit_batch(o_obs, o_masks, o_acts, sym_rng)
+                        perm_logits, _ = trump_bid_model(perm_obs, perm_masks)
+
+                        inv_perm = np.argsort(perm)
+                        suit_perm_5 = np.append(inv_perm, 4)
+                        with torch.no_grad():
+                            orig_probs = torch.softmax(logits[open_mask], dim=-1)
+                            target_probs = orig_probs.clone()
+                            target_probs[:, 1:46] = (
+                                orig_probs[:, 1:46].view(-1, 9, 5)[:, :, suit_perm_5].reshape(-1, 45)
+                            )
+                        perm_log_probs = torch.log_softmax(perm_logits, dim=-1)
+                        sym_loss = nn.functional.kl_div(perm_log_probs, target_probs, reduction="batchmean")
+
+                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy + 0.1 * sym_loss
 
                     optimizer.zero_grad()
                     loss.backward()
