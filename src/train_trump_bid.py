@@ -8,7 +8,7 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.distributions import Categorical
 
-from src.whist_env import ContractWhistPlayEnv, TRUMP_CYCLE
+from src.whist_env import ContractWhistPlayEnv, TRUMP_CYCLE, apply_frisch_pass
 from src.train_play import load_play_checkpoint
 from src.train_bid import PlayActorCriticNet, BiddingNet, build_bid_obs_and_mask
 
@@ -289,14 +289,7 @@ def trump_bid_rollout_worker(
 
                 frisch_count += 1
                 total_frisch += 1
-                passed_cards = [select_frisch_cards(hands[p], rng) for p in range(4)]
-                for p in range(4):
-                    for c in passed_cards[p]:
-                        hands[p].remove(c)
-                for p in range(4):
-                    nxt = (p + 1) % 4
-                    for c in passed_cards[p]:
-                        hands[nxt].add(c)
+                apply_frisch_pass(hands)
 
             winning_tricks, trump_suit = action_to_trump_bid(winning_action)
             winning_tricks_sum += winning_tricks

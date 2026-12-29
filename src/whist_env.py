@@ -2,6 +2,8 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
+_FRISCH_CONFIG = None
+
 # Card encoding: 0..51
 # suit = card // 13  (0: Clubs, 1: Diamonds, 2: Hearts, 3: Spades)
 # rank = card % 13   (0: 2, 1: 3, ..., 11: King, 12: Ace)
@@ -15,6 +17,33 @@ RANK_NAMES = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
 
 def card_to_str(card: int) -> str:
     return f"{RANK_NAMES[card % 13]}{SUIT_NAMES[card // 13]}"
+
+
+def apply_frisch_pass(hands: list[set[int]], config: dict | None = None) -> list[list[int]]:
+    """
+    Simultaneously select 3 cards per seat using the deterministic Frisch heuristic
+    and pass them clockwise ((p + 1) % 4). Mutates `hands` in place and returns
+    the passed cards per seat.
+    """
+    global _FRISCH_CONFIG
+    from src.frisch_heuristic import load_frisch_config, select_frisch_cards
+
+    if config is not None:
+        cfg = config
+    else:
+        if _FRISCH_CONFIG is None:
+            _FRISCH_CONFIG = load_frisch_config()
+        cfg = _FRISCH_CONFIG
+
+    passed_cards = [select_frisch_cards(hands[p], cfg) for p in range(4)]
+    for p in range(4):
+        for c in passed_cards[p]:
+            hands[p].remove(c)
+    for p in range(4):
+        nxt = (p + 1) % 4
+        for c in passed_cards[p]:
+            hands[nxt].add(c)
+    return passed_cards
 
 
 class ContractWhistPlayEnv(gym.Env):
