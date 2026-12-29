@@ -175,6 +175,7 @@ def trump_bid_rollout_worker(
     trump_bid_weights: dict,
     bid_weights: dict | None,
     play_weights: dict | None,
+    frisch_penalty: float = 0.08,
 ):
     """
     Simulates `num_hands` full rounds:
@@ -357,13 +358,14 @@ def trump_bid_rollout_worker(
                 total_seats += 1
                 total_score += raw_scores[p]
 
+            hand_frisch_penalty = frisch_penalty * frisch_count
             for p, s_obs, s_mask, s_act, s_lp, s_val in step_records:
                 tb_obs_list.append(s_obs)
                 tb_mask_list.append(s_mask)
                 tb_act_list.append(s_act)
                 tb_lp_list.append(s_lp)
                 tb_val_list.append(s_val)
-                tb_ret_list.append(raw_scores[p] / 15.0)
+                tb_ret_list.append(raw_scores[p] / 15.0 - hand_frisch_penalty)
 
     return {
         "obs": np.array(tb_obs_list, dtype=np.float32),
@@ -390,6 +392,8 @@ def train_trump_bidding(
     batch_size: int = 1024,
     entropy_coef_start: float = 0.05,
     entropy_coef_end: float = 0.015,
+    sym_coef: float = 0.02,
+    frisch_penalty: float = 0.08,
     bid_model_path: str = "models/bid_policy_best.pt",
     play_model_path: str = "models/play_policy_best.pt",
     resume_trump_bid_path: str | None = None,
@@ -433,7 +437,7 @@ def train_trump_bidding(
             cpu_weights = {k: v.cpu() for k, v in trump_bid_model.state_dict().items()}
 
             jobs = [
-                (w_id, hands_per_worker, cpu_weights, bid_weights, play_weights)
+                (w_id, hands_per_worker, cpu_weights, bid_weights, play_weights, frisch_penalty)
                 for w_id in range(num_workers)
             ]
             results = pool.starmap(trump_bid_rollout_worker, jobs)
@@ -495,7 +499,7 @@ def train_trump_bidding(
                         perm_log_probs = torch.log_softmax(perm_logits, dim=-1)
                         sym_loss = nn.functional.kl_div(perm_log_probs, target_probs, reduction="batchmean")
 
-                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy + 0.1 * sym_loss
+                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy + sym_coef * sym_loss
 
                     optimizer.zero_grad()
                     loss.backward()
