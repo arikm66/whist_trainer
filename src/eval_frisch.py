@@ -1,3 +1,4 @@
+import time
 import numpy as np
 import torch
 
@@ -48,6 +49,8 @@ def evaluate_strategy(
 ):
     rng = np.random.default_rng(seed)
     env = ContractWhistPlayEnv()
+    total_hands = len(deals)
+    t0 = time.perf_counter()
 
     total_score = 0.0
     total_seats = 0
@@ -217,6 +220,14 @@ def evaluate_strategy(
                 total_score += info["raw_scores"][p]
                 total_seats += 1
 
+            if (hand_idx + 1) % 250 == 0 or (hand_idx + 1) == total_hands:
+                elapsed = time.perf_counter() - t0
+                pct = 100.0 * (hand_idx + 1) / total_hands
+                print(
+                    f"  [{strategy_name}] {hand_idx + 1}/{total_hands} ({pct:5.1f}%) | {elapsed:.1f}s",
+                    flush=True,
+                )
+
     return {
         "avg_score": total_score / max(1, total_seats),
         "rank_counts": rank_counts,
@@ -236,9 +247,11 @@ def evaluate_head_to_head(
     frisch_cfg: dict,
     device: torch.device,
     seed: int = 12345,
+    label: str = "head_to_head",
 ):
     rng = np.random.default_rng(seed)
     env = ContractWhistPlayEnv()
+    t0 = time.perf_counter()
 
     frisch_score = 0.0
     frisch_seats = 0
@@ -257,7 +270,7 @@ def evaluate_head_to_head(
         raise ValueError(f"Unknown strategy: {strategy_name}")
 
     with torch.no_grad():
-        for round_idx, dealer, orig_hands in deals:
+        for hand_idx, (round_idx, dealer, orig_hands) in enumerate(deals):
             hands = [set(h) for h in orig_hands]
 
             passed_cards = [pick_cards(seat_strategies[p], hands[p]) for p in range(4)]
@@ -386,6 +399,14 @@ def evaluate_head_to_head(
             if hand_frisch > hand_opp:
                 frisch_wins += 1
 
+            if (hand_idx + 1) % 250 == 0 or (hand_idx + 1) == total_hands:
+                elapsed = time.perf_counter() - t0
+                pct = 100.0 * (hand_idx + 1) / total_hands
+                print(
+                    f"  [{label}] {hand_idx + 1}/{total_hands} ({pct:5.1f}%) | {elapsed:.1f}s",
+                    flush=True,
+                )
+
     return {
         "frisch_score": frisch_score,
         "frisch_seats": frisch_seats,
@@ -431,6 +452,7 @@ def main():
         hands = [set(int(c) for c in deck[p * 13 : (p + 1) * 13]) for p in range(4)]
         deals.append((round_idx, dealer, hands))
 
+    print("Running symmetric benchmark...", flush=True)
     results = {}
     for strat in ("random", "lowest_3_ranks", "frisch_rules"):
         results[strat] = evaluate_strategy(
@@ -467,26 +489,32 @@ def main():
         print(f"  Hand #{idx}: [{orig_str}] -> {passed_list} -> [{new_shape}]")
     print()
 
-    print("=" * 76)
-    print(f"Head-to-Head Asymmetric Benchmark ({num_hands} hands x 2 seat-swaps)")
-    print("=" * 76)
-    print(f"{'Matchup (frisch_rules vs opp)':<30} | {'frisch/seat':>11} | {'opp/seat':>9} | {'Delta':>8} | {'Win %':>7}")
-    print("-" * 76)
-
+    print("Running head-to-head asymmetric benchmark...", flush=True)
+    h2h_rows = []
     for opp in ("random", "lowest_3_ranks"):
         res_a = evaluate_head_to_head(
             ("frisch_rules", opp, "frisch_rules", opp),
             deals, trump_bid_net, bid_net, play_net, frisch_cfg, device,
+            label=f"frisch_rules vs {opp} (seats 0,2)",
         )
         res_b = evaluate_head_to_head(
             (opp, "frisch_rules", opp, "frisch_rules"),
             deals, trump_bid_net, bid_net, play_net, frisch_cfg, device,
+            label=f"frisch_rules vs {opp} (seats 1,3)",
         )
         f_avg = (res_a["frisch_score"] + res_b["frisch_score"]) / (res_a["frisch_seats"] + res_b["frisch_seats"])
         o_avg = (res_a["opp_score"] + res_b["opp_score"]) / (res_a["opp_seats"] + res_b["opp_seats"])
         win_pct = 100.0 * (res_a["frisch_wins"] + res_b["frisch_wins"]) / (res_a["total_hands"] + res_b["total_hands"])
+        h2h_rows.append((opp, f_avg, o_avg, win_pct))
+
+    print("=" * 76, flush=True)
+    print(f"Head-to-Head Asymmetric Benchmark ({num_hands} hands x 2 seat-swaps)", flush=True)
+    print("=" * 76, flush=True)
+    print(f"{'Matchup (frisch_rules vs opp)':<30} | {'frisch/seat':>11} | {'opp/seat':>9} | {'Delta':>8} | {'Win %':>7}", flush=True)
+    print("-" * 76, flush=True)
+    for opp, f_avg, o_avg, win_pct in h2h_rows:
         label = f"frisch_rules vs {opp}"
-        print(f"{label:<30} | {f_avg:+11.4f} | {o_avg:+9.4f} | {f_avg - o_avg:+8.4f} | {win_pct:6.2f}%")
+        print(f"{label:<30} | {f_avg:+11.4f} | {o_avg:+9.4f} | {f_avg - o_avg:+8.4f} | {win_pct:6.2f}%", flush=True)
 
 
 if __name__ == "__main__":
