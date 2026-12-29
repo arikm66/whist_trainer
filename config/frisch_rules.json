@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "cards_to_pass": 3,
+  "rank_penalty": {
+    "2": 0, "3": 1, "4": 2, "5": 3, "6": 4, "7": 5,
+    "8": 6, "9": 7, "10": 8, "J": 10, "Q": 13, "K": 18, "A": 25
+  },
+  "suit_length_bonus": {
+    "1": -6,
+    "2": -3,
+    "3": 0,
+    "4": 2,
+    "5": 6,
+    "6": 9,
+    "7": 12
+  },
+  "keep_honor_sequence_bonus": 8,
+  "tie_breaker": "lowest_rank_then_suit_order"
+}
