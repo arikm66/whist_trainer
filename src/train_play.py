@@ -150,6 +150,7 @@ def rollout_worker(
     learner_weights: dict,
     opp_weights_list: list,
     bid_weights: dict | None = None,
+    scoring_mode: str = "linear",
 ):
     """
     Runs `num_hands` complete 13-trick episodes on CPU.
@@ -157,7 +158,7 @@ def rollout_worker(
     before playing out the hand; otherwise uses the environment's heuristic bids.
     """
     torch.set_num_threads(1)
-    env = ContractWhistPlayEnv()
+    env = ContractWhistPlayEnv(scoring_mode=scoring_mode)
     rng = np.random.default_rng(seed=int(time.time() * 1000) % 2**32 + worker_id)
 
     learner_net = ActorCriticNet(obs_dim=env.obs_dim)
@@ -350,11 +351,7 @@ def train(
     save_dir: str = "models",
     scoring_mode: str = "linear",
 ):
-    if scoring_mode == "quadratic":
-        raise NotImplementedError(
-            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
-        )
-    if scoring_mode != "linear":
+    if scoring_mode not in ("linear", "quadratic"):
         raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
 
     if resume_play_path is None:
@@ -401,7 +398,7 @@ def train(
             sampled_opps = [opponent_pool[i] for i in pool_indices]
 
             jobs = [
-                (w_id, hands_per_worker, cpu_weights, sampled_opps, bid_weights)
+                (w_id, hands_per_worker, cpu_weights, sampled_opps, bid_weights, scoring_mode)
                 for w_id in range(num_workers)
             ]
             results = pool.starmap(rollout_worker, jobs)

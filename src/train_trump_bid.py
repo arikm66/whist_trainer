@@ -176,6 +176,7 @@ def trump_bid_rollout_worker(
     bid_weights: dict | None,
     play_weights: dict | None,
     frisch_penalty: float = 0.08,
+    scoring_mode: str = "linear",
 ):
     """
     Simulates `num_hands` full rounds:
@@ -185,7 +186,7 @@ def trump_bid_rollout_worker(
       4. 13-trick card play via frozen PlayActorCriticNet
     """
     torch.set_num_threads(1)
-    env = ContractWhistPlayEnv()
+    env = ContractWhistPlayEnv(scoring_mode=scoring_mode)
     rng = np.random.default_rng(seed=int(time.time() * 1000) % 2**32 + worker_id)
 
     trump_bid_net = TrumpBiddingNet()
@@ -352,13 +353,14 @@ def trump_bid_rollout_worker(
                 total_score += raw_scores[p]
 
             hand_frisch_penalty = frisch_penalty * frisch_count
+            reward_scale = 15.0 if scoring_mode == "linear" else 45.0
             for p, s_obs, s_mask, s_act, s_lp, s_val in step_records:
                 tb_obs_list.append(s_obs)
                 tb_mask_list.append(s_mask)
                 tb_act_list.append(s_act)
                 tb_lp_list.append(s_lp)
                 tb_val_list.append(s_val)
-                tb_ret_list.append(raw_scores[p] / 15.0 - hand_frisch_penalty)
+                tb_ret_list.append(raw_scores[p] / reward_scale - hand_frisch_penalty)
 
     return {
         "obs": np.array(tb_obs_list, dtype=np.float32),
@@ -393,11 +395,7 @@ def train_trump_bidding(
     save_dir: str = "models",
     scoring_mode: str = "linear",
 ):
-    if scoring_mode == "quadratic":
-        raise NotImplementedError(
-            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
-        )
-    if scoring_mode != "linear":
+    if scoring_mode not in ("linear", "quadratic"):
         raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
 
     if bid_model_path is None:
@@ -443,7 +441,7 @@ def train_trump_bidding(
             cpu_weights = {k: v.cpu() for k, v in trump_bid_model.state_dict().items()}
 
             jobs = [
-                (w_id, hands_per_worker, cpu_weights, bid_weights, play_weights, frisch_penalty)
+                (w_id, hands_per_worker, cpu_weights, bid_weights, play_weights, frisch_penalty, scoring_mode)
                 for w_id in range(num_workers)
             ]
             results = pool.starmap(trump_bid_rollout_worker, jobs)

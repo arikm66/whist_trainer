@@ -260,8 +260,9 @@ class ContractWhistPlayEnv(gym.Env):
                 self.done = True
                 raw_scores = self._compute_scores()
                 mean_score = sum(raw_scores) / 4.0
-                # TODO (Stage 2): calibrate reward_scale for quadratic scoring
-                reward_scale = 15.0 if self.scoring_mode == "linear" else 15.0
+                # Quadratic scores span roughly -50 to +179 (typical swings ±15..±50);
+                # dividing by 45.0 keeps normalized terminal rewards in a similar ~[-1.2, +1.2] range as linear/15.0.
+                reward_scale = 15.0 if self.scoring_mode == "linear" else 45.0
                 for p in range(4):
                     rewards[p] = (raw_scores[p] - 0.5 * mean_score) / reward_scale
 

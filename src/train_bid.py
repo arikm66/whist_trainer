@@ -126,13 +126,14 @@ def bid_rollout_worker(
     num_hands: int,
     bid_weights: dict,
     play_weights: dict | None,
+    scoring_mode: str = "linear",
 ):
     """
     Simulates `num_hands` auctions using BiddingNet, then plays out all 13 tricks
     using the trained Card-Play policy to measure exact points scored per bid.
     """
     torch.set_num_threads(1)
-    env = ContractWhistPlayEnv()
+    env = ContractWhistPlayEnv(scoring_mode=scoring_mode)
     rng = np.random.default_rng(seed=int(time.time() * 1000) % 2**32 + worker_id)
 
     bid_net = BiddingNet()
@@ -216,7 +217,8 @@ def bid_rollout_worker(
                     exact_hits += 1
 
                 s_obs, s_mask, s_act, s_lp, s_val = seat_records[p]
-                reward = raw_scores[p] / 15.0
+                reward_scale = 15.0 if scoring_mode == "linear" else 45.0
+                reward = raw_scores[p] / reward_scale
 
                 b_obs_list.append(s_obs)
                 b_mask_list.append(s_mask)
@@ -251,11 +253,7 @@ def train_bidding(
     save_dir: str = "models",
     scoring_mode: str = "linear",
 ):
-    if scoring_mode == "quadratic":
-        raise NotImplementedError(
-            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
-        )
-    if scoring_mode != "linear":
+    if scoring_mode not in ("linear", "quadratic"):
         raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
 
     if play_model_path is None:
@@ -283,7 +281,7 @@ def train_bidding(
 
     optimizer = optim.AdamW(bid_model.parameters(), lr=lr, weight_decay=1e-5)
 
-    best_avg_score = 0.0
+    best_avg_score = float("-inf")
     pool = mp.Pool(processes=num_workers, initializer=_init_worker)
 
     try:
@@ -292,7 +290,7 @@ def train_bidding(
             cpu_bid_weights = {k: v.cpu() for k, v in bid_model.state_dict().items()}
 
             jobs = [
-                (w_id, hands_per_worker, cpu_bid_weights, play_weights)
+                (w_id, hands_per_worker, cpu_bid_weights, play_weights, scoring_mode)
                 for w_id in range(num_workers)
             ]
             results = pool.starmap(bid_rollout_worker, jobs)
