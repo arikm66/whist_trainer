@@ -14,8 +14,8 @@ from src.train_bid import BiddingNet, build_bid_obs_and_mask
 app = FastAPI(title="Contract Whist Live Move Advisor")
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-PLAY_MODEL_PATH = "models/play_policy_best.pt"
-BID_MODEL_PATH = "models/bid_policy_best.pt"
+PLAY_MODEL_PATH = "models/play_policy_linear_best.pt"
+BID_MODEL_PATH = "models/bid_policy_linear_best.pt"
 SEAT_LABELS = ["You (0)", "Left (1)", "Across (2)", "Right (3)"]
 
 play_net: Optional[ActorCriticNet] = None

@@ -78,16 +78,17 @@ Before the standard `0..13` trick-bidding round, a trump-selection auction deter
 
 ---
 
-## 5. Scoring System
+## 6. Scoring System
 
-At the end of the 13th trick, each player's round score is calculated independently based on their bid ($B$) and tricks won ($W$):
+At the end of the 13th trick, each player's round score is calculated independently based on their bid ($B$), tricks won ($W$), and (for `quadratic` zero-bids) the table bid sum ($\text{bidSum} = \sum_{p=0}^{3} B_p$). The environment supports two scoring modes: `linear` (default) and `quadratic`.
 
+### `linear` Scoring (Default / Original)
 * **Exact Contract ($W = B$):**
   $$\text{Score} = 10 + W \quad (= 10 + B)$$
 * **Missed Contract ($W \neq B$, either over or under):**
   $$\text{Score} = 0 + W$$
 
-### Scoring Examples
+#### `linear` Scoring Examples
 
 | Player Bid ($B$) | Tricks Won ($W$) | Outcome | Points Earned |
 | :---: | :---: | :--- | :---: |
@@ -98,9 +99,31 @@ At the end of the 13th trick, each player's round score is calculated independen
 | `3` | `5` | Missed (`0 + 5`) | **5** |
 | `6` | `6` | Exact (`10 + 6`) | **16** |
 
+### `quadratic` Scoring
+* **Zero Bid ($B = 0$):**
+  * **Made ($W = 0$):** `+50` if $\text{bidSum} < 13$, or `+25` if $\text{bidSum} \ge 13$.
+  * **Missed ($W > 0$):** `-50 + (W - 1) × 10` if $\text{bidSum} < 13$, or `-25 + (W - 1) × 10` if $\text{bidSum} \ge 13$.
+* **Non-Zero Bid ($B > 0$):**
+  * **Exact Contract ($W = B$):** `10 + W²`.
+  * **Missed Contract ($W \neq B$):** `-10 × |B - W|`.
+
+#### `quadratic` Scoring Examples
+
+| Player Bid ($B$) | Tricks Won ($W$) | Table `bidSum` | Outcome | Points Earned |
+| :---: | :---: | :---: | :--- | :---: |
+| `0` | `0` | `< 13` | Zero bid made (`+50`) | **+50** |
+| `0` | `0` | `>= 13` | Zero bid made (`+25`) | **+25** |
+| `0` | `2` | `< 13` | Zero bid missed (`-50 + 1 × 10`) | **-40** |
+| `0` | `2` | `>= 13` | Zero bid missed (`-25 + 1 × 10`) | **-15** |
+| `3` | `3` | — | Exact (`10 + 3²`) | **+19** |
+| `3` | `1` | — | Missed (`-10 × |3 - 1|`) | **-20** |
+| `6` | `6` | — | Exact (`10 + 6²`) | **+46** |
+
 ---
 
-## 6. RL Environment Encoding & Reward Design (`src/whist_env.py`)
+## 7. RL Environment Encoding & Reward Design (`src/whist_env.py`)
+
+`ContractWhistPlayEnv` accepts `scoring_mode` (`"linear"` | `"quadratic"`, default `"linear"`) and delegates round scoring to `compute_round_scores(bids, tricks_won, scoring_mode)`. Model checkpoints and ONNX exports follow the `*_linear_*` / `*_quadratic_*` naming convention (e.g., `play_policy_linear_best.pt`, `bid_policy_linear.onnx`, `play_policy_quadratic_best.pt`).
 
 ### Card & Action Indexing (`0..51`)
 * `card_id = suit * 13 + rank`
@@ -125,4 +148,7 @@ At the end of the 13th trick, each player's round score is calculated independen
 
 ### Training Reward Signal
 At the end of trick 13, each player receives a normalized terminal reward combining their absolute round score with their edge over the table average:
-$$R_p = \frac{\text{Score}_p - 0.5 \cdot \overline{\text{Score}}}{15.0}$$
+$$R_p = \frac{\text{Score}_p - 0.5 \cdot \overline{\text{Score}}}{\text{reward\_scale}}$$
+
+* **`linear`:** `reward_scale = 15.0`.
+* **`quadratic`:** `reward_scale` is currently a placeholder and pending calibration in Stage 2.

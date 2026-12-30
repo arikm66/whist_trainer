@@ -423,20 +423,20 @@ def main():
 
     trump_bid_net = TrumpBiddingNet().to(device)
     trump_bid_net.load_state_dict(
-        torch.load("models/trump_bid_policy_best.pt", map_location=device, weights_only=True)
+        torch.load("models/trump_bid_policy_linear_best.pt", map_location=device, weights_only=True)
     )
     trump_bid_net.eval()
 
     bid_net = BiddingNet().to(device)
     bid_net.load_state_dict(
-        torch.load("models/bid_policy_best.pt", map_location=device, weights_only=True)
+        torch.load("models/bid_policy_linear_best.pt", map_location=device, weights_only=True)
     )
     bid_net.eval()
 
     play_net = PlayActorCriticNet(obs_dim=363).to(device)
     load_play_checkpoint(
         play_net,
-        torch.load("models/play_policy_best.pt", map_location=device, weights_only=True),
+        torch.load("models/play_policy_linear_best.pt", map_location=device, weights_only=True),
     )
     play_net.eval()
 

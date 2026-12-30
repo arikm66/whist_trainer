@@ -37,7 +37,7 @@ def hand_stats(hand: set[int]) -> dict:
 def main(num_hands: int = 2000, show_examples: int = 5):
     model = TrumpBiddingNet()
     model.load_state_dict(
-        torch.load("models/trump_bid_policy_best.pt", map_location="cpu", weights_only=True)
+        torch.load("models/trump_bid_policy_linear_best.pt", map_location="cpu", weights_only=True)
     )
     model.eval()
 

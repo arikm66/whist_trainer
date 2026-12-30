@@ -30,10 +30,10 @@ def main():
     os.makedirs("export", exist_ok=True)
     device = torch.device("cpu")
 
-    # 1. Load & export bid_policy_best.pt
+    # 1. Load & export bid_policy_linear_best.pt
     bid_net = BiddingNet(obs_dim=66).to(device)
     bid_net.load_state_dict(
-        torch.load("models/bid_policy_best.pt", map_location=device, weights_only=True)
+        torch.load("models/bid_policy_linear_best.pt", map_location=device, weights_only=True)
     )
     bid_net.eval()
     bid_wrapper = BidLogitsWrapper(bid_net).eval()
@@ -42,7 +42,7 @@ def main():
     torch.onnx.export(
         bid_wrapper,
         dummy_bid_obs,
-        "export/bid_policy.onnx",
+        "export/bid_policy_linear.onnx",
         export_params=True,
         opset_version=17,
         do_constant_folding=True,
@@ -51,11 +51,11 @@ def main():
         dynamo=False,
     )
 
-    # 2. Load & export play_policy_best.pt
+    # 2. Load & export play_policy_linear_best.pt
     play_net = ActorCriticNet(obs_dim=363).to(device)
     load_play_checkpoint(
         play_net,
-        torch.load("models/play_policy_best.pt", map_location=device, weights_only=True),
+        torch.load("models/play_policy_linear_best.pt", map_location=device, weights_only=True),
     )
     play_net.eval()
     play_wrapper = PlayLogitsWrapper(play_net).eval()
@@ -64,7 +64,7 @@ def main():
     torch.onnx.export(
         play_wrapper,
         dummy_play_obs,
-        "export/play_policy.onnx",
+        "export/play_policy_linear.onnx",
         export_params=True,
         opset_version=17,
         do_constant_folding=True,
@@ -98,7 +98,7 @@ def main():
     with open("export/test_vectors.json", "w", encoding="utf-8") as f:
         json.dump({"bid": bid_vectors, "play": play_vectors}, f, indent=2)
 
-    for path in ["export/bid_policy.onnx", "export/play_policy.onnx", "export/test_vectors.json"]:
+    for path in ["export/bid_policy_linear.onnx", "export/play_policy_linear.onnx", "export/test_vectors.json"]:
         size_bytes = os.path.getsize(path)
         print(f"{path}: {size_bytes:,} bytes ({size_bytes / 1024:.2f} KB)")
 

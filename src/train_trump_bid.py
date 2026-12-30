@@ -387,11 +387,24 @@ def train_trump_bidding(
     entropy_coef_end: float = 0.015,
     sym_coef: float = 0.02,
     frisch_penalty: float = 0.08,
-    bid_model_path: str = "models/bid_policy_best.pt",
-    play_model_path: str = "models/play_policy_best.pt",
+    bid_model_path: str | None = None,
+    play_model_path: str | None = None,
     resume_trump_bid_path: str | None = None,
     save_dir: str = "models",
+    scoring_mode: str = "linear",
 ):
+    if scoring_mode == "quadratic":
+        raise NotImplementedError(
+            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
+        )
+    if scoring_mode != "linear":
+        raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
+
+    if bid_model_path is None:
+        bid_model_path = f"models/bid_policy_{scoring_mode}_best.pt"
+    if play_model_path is None:
+        play_model_path = f"models/play_policy_{scoring_mode}_best.pt"
+
     os.makedirs(save_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -525,21 +538,26 @@ def train_trump_bidding(
                 best_avg_score = avg_score
                 torch.save(
                     trump_bid_model.state_dict(),
-                    os.path.join(save_dir, "trump_bid_policy_best.pt"),
+                    os.path.join(save_dir, f"trump_bid_policy_{scoring_mode}_best.pt"),
                 )
 
     except KeyboardInterrupt:
-        print("\nInterrupted! Saving trump_bid_policy_final.pt...")
+        print(f"\nInterrupted! Saving trump_bid_policy_{scoring_mode}_final.pt...")
     finally:
         pool.terminate()
         pool.join()
         torch.save(
             trump_bid_model.state_dict(),
-            os.path.join(save_dir, "trump_bid_policy_final.pt"),
+            os.path.join(save_dir, f"trump_bid_policy_{scoring_mode}_final.pt"),
         )
-        print("Saved trump_bid_policy_final.pt")
+        print(f"Saved trump_bid_policy_{scoring_mode}_final.pt")
 
 
 if __name__ == "__main__":
+    import argparse
+
     mp.freeze_support()
-    train_trump_bidding()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scoring-mode", choices=["linear", "quadratic"], default="linear")
+    args = parser.parse_args()
+    train_trump_bidding(scoring_mode=args.scoring_mode)

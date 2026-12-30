@@ -345,10 +345,23 @@ def train(
     lr: float = 1e-4,
     ppo_epochs: int = 4,
     batch_size: int = 4096,
-    resume_play_path: str | None = "models/play_policy_best.pt",
-    bid_model_path: str | None = "models/bid_policy_best.pt",
+    resume_play_path: str | None = None,
+    bid_model_path: str | None = None,
     save_dir: str = "models",
+    scoring_mode: str = "linear",
 ):
+    if scoring_mode == "quadratic":
+        raise NotImplementedError(
+            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
+        )
+    if scoring_mode != "linear":
+        raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
+
+    if resume_play_path is None:
+        resume_play_path = f"models/play_policy_{scoring_mode}_best.pt"
+    if bid_model_path is None:
+        bid_model_path = f"models/bid_policy_{scoring_mode}_best.pt"
+
     os.makedirs(save_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -464,7 +477,7 @@ def train(
 
             if hit_rate > best_hit_rate and it >= 5:
                 best_hit_rate = hit_rate
-                torch.save(model.state_dict(), os.path.join(save_dir, "play_policy_best.pt"))
+                torch.save(model.state_dict(), os.path.join(save_dir, f"play_policy_{scoring_mode}_best.pt"))
 
         pool.close()
         pool.join()
@@ -473,10 +486,15 @@ def train(
         pool.terminate()
         pool.join()
 
-    torch.save(model.state_dict(), os.path.join(save_dir, "play_policy_final.pt"))
-    print(f"Saved model to {save_dir}/play_policy_final.pt (Best Hit Rate: {best_hit_rate:.1f}%)")
+    torch.save(model.state_dict(), os.path.join(save_dir, f"play_policy_{scoring_mode}_final.pt"))
+    print(f"Saved model to {save_dir}/play_policy_{scoring_mode}_final.pt (Best Hit Rate: {best_hit_rate:.1f}%)")
 
 
 if __name__ == "__main__":
+    import argparse
+
     mp.freeze_support()
-    train()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scoring-mode", choices=["linear", "quadratic"], default="linear")
+    args = parser.parse_args()
+    train(scoring_mode=args.scoring_mode)

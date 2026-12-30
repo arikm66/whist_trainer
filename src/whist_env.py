@@ -46,14 +46,54 @@ def apply_frisch_pass(hands: list[set[int]], config: dict | None = None) -> list
     return passed_cards
 
 
+VALID_SCORING_MODES = ("linear", "quadratic")
+
+
+def compute_round_scores(
+    bids: list[int],
+    tricks_won: list[int],
+    scoring_mode: str = "linear",
+) -> list[float]:
+    if scoring_mode not in VALID_SCORING_MODES:
+        raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected one of {VALID_SCORING_MODES}.")
+
+    if scoring_mode == "linear":
+        return [
+            (10.0 + float(tricks_won[p])) if tricks_won[p] == bids[p] else float(tricks_won[p])
+            for p in range(4)
+        ]
+
+    # Quadratic scoring
+    bid_sum = sum(bids)
+    scores: list[float] = []
+    for p in range(4):
+        b = bids[p]
+        w = tricks_won[p]
+        if b == 0:
+            base = 50.0 if bid_sum < 13 else 25.0
+            if w == 0:
+                scores.append(base)
+            else:
+                scores.append(-base + float(w - 1) * 10.0)
+        else:
+            if w == b:
+                scores.append(10.0 + float(w * w))
+            else:
+                scores.append(-10.0 * float(abs(b - w)))
+    return scores
+
+
 class ContractWhistPlayEnv(gym.Env):
     """
     Fast 4-player Contract Whist (Alex Quarmby 'Maximum' variant: 10 rounds of 13 cards)
     card-play environment for self-play RL training.
     """
 
-    def __init__(self):
+    def __init__(self, scoring_mode: str = "linear"):
         super().__init__()
+        if scoring_mode not in VALID_SCORING_MODES:
+            raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected one of {VALID_SCORING_MODES}.")
+        self.scoring_mode = scoring_mode
         self.num_players = 4
         self.hand_size = 13
         self.num_rounds = 10
@@ -183,12 +223,7 @@ class ContractWhistPlayEnv(gym.Env):
         return best_player
 
     def _compute_scores(self) -> list[float]:
-        return [
-            (10.0 + float(self.tricks_won[p]))
-            if self.tricks_won[p] == self.bids[p]
-            else float(self.tricks_won[p])
-            for p in range(4)
-        ]
+        return compute_round_scores(self.bids, self.tricks_won, self.scoring_mode)
 
     def step(self, action: int):
         if self.done:
@@ -225,8 +260,10 @@ class ContractWhistPlayEnv(gym.Env):
                 self.done = True
                 raw_scores = self._compute_scores()
                 mean_score = sum(raw_scores) / 4.0
+                # TODO (Stage 2): calibrate reward_scale for quadratic scoring
+                reward_scale = 15.0 if self.scoring_mode == "linear" else 15.0
                 for p in range(4):
-                    rewards[p] = (raw_scores[p] - 0.5 * mean_score) / 15.0
+                    rewards[p] = (raw_scores[p] - 0.5 * mean_score) / reward_scale
 
         obs = self._get_obs(self.current_player)
         info = {

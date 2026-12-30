@@ -246,10 +246,23 @@ def train_bidding(
     lr: float = 1e-4,
     ppo_epochs: int = 4,
     batch_size: int = 1024,
-    play_model_path: str = "models/play_policy_best.pt",
-    resume_bid_path: str | None = "models/bid_policy_best.pt",
+    play_model_path: str | None = None,
+    resume_bid_path: str | None = None,
     save_dir: str = "models",
+    scoring_mode: str = "linear",
 ):
+    if scoring_mode == "quadratic":
+        raise NotImplementedError(
+            "Quadratic scoring training is deferred to Stage 2 (reward scaling not yet calibrated)."
+        )
+    if scoring_mode != "linear":
+        raise ValueError(f"Unknown scoring_mode '{scoring_mode}'. Expected 'linear' or 'quadratic'.")
+
+    if play_model_path is None:
+        play_model_path = f"models/play_policy_{scoring_mode}_best.pt"
+    if resume_bid_path is None:
+        resume_bid_path = f"models/bid_policy_{scoring_mode}_best.pt"
+
     os.makedirs(save_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -341,7 +354,7 @@ def train_bidding(
 
             if avg_score > best_avg_score and it >= 5:
                 best_avg_score = avg_score
-                torch.save(bid_model.state_dict(), os.path.join(save_dir, "bid_policy_best.pt"))
+                torch.save(bid_model.state_dict(), os.path.join(save_dir, f"bid_policy_{scoring_mode}_best.pt"))
 
         pool.close()
         pool.join()
@@ -350,10 +363,15 @@ def train_bidding(
         pool.terminate()
         pool.join()
 
-    torch.save(bid_model.state_dict(), os.path.join(save_dir, "bid_policy_final.pt"))
+    torch.save(bid_model.state_dict(), os.path.join(save_dir, f"bid_policy_{scoring_mode}_final.pt"))
     print(f"Bidding training complete. Best Avg Score: {best_avg_score:.2f} pts/round")
 
 
 if __name__ == "__main__":
+    import argparse
+
     mp.freeze_support()
-    train_bidding()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scoring-mode", choices=["linear", "quadratic"], default="linear")
+    args = parser.parse_args()
+    train_bidding(scoring_mode=args.scoring_mode)
