@@ -95,13 +95,13 @@ def main(scoring_mode: str = "linear"):
                 "logits": logits[0].tolist(),
             })
 
-    with open("export/test_vectors.json", "w", encoding="utf-8") as f:
+    with open(f"export/test_vectors_{scoring_mode}.json", "w", encoding="utf-8") as f:
         json.dump({"bid": bid_vectors, "play": play_vectors}, f, indent=2)
 
     for path in [
         f"export/bid_policy_{scoring_mode}.onnx",
         f"export/play_policy_{scoring_mode}.onnx",
-        "export/test_vectors.json",
+        f"export/test_vectors_{scoring_mode}.json",
     ]:
         size_bytes = os.path.getsize(path)
         print(f"{path}: {size_bytes:,} bytes ({size_bytes / 1024:.2f} KB)")
