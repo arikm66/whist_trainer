@@ -302,8 +302,10 @@ def main():
 
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed + 1)
+    log_every = max(1, num_games // 5)
 
     # 1. Self-play (all 4 seats = model)
+    print(f"[1/3] Running Self-Play ({num_games} games)...", flush=True)
     sp_scores = []
     sp_first = 0
     sp_last = 0
@@ -322,7 +324,7 @@ def main():
     non_winner_scores = []
 
     with torch.no_grad():
-        for round_idx, dealer, hands in deals:
+        for idx, (round_idx, dealer, hands) in enumerate(deals, start=1):
             res = simulate_round(
                 round_idx, dealer, hands, ("model", "model", "model", "model"),
                 scoring_mode, with_trump_auction, trump_bid_net, bid_net, play_net,
@@ -365,14 +367,21 @@ def main():
                     else:
                         non_winner_scores.append(scores[p])
 
+            if idx % log_every == 0 or idx == num_games:
+                print(
+                    f"  [Self-Play] {idx}/{num_games} ({100.0 * idx / num_games:.0f}%) | {time.perf_counter() - t0:.1f}s",
+                    flush=True,
+                )
+
     # 2. Model (seats 0, 2) vs Random (seats 1, 3) & vs Heuristic (seats 1, 3)
     matchups = {}
-    for opp in ("random", "heuristic"):
+    for phase_idx, opp in enumerate(("random", "heuristic"), start=2):
+        print(f"[{phase_idx}/3] Running Model vs {opp.capitalize()} ({num_games} games)...", flush=True)
         m_scores = []
         o_scores = []
         m_first = 0
         m_last = 0
-        for round_idx, dealer, hands in deals:
+        for idx, (round_idx, dealer, hands) in enumerate(deals, start=1):
             res = simulate_round(
                 round_idx, dealer, hands, ("model", opp, "model", opp),
                 scoring_mode, with_trump_auction, trump_bid_net, bid_net, play_net,
@@ -387,6 +396,11 @@ def main():
                 m_first += 1
             if scores[0] == min_s and scores[2] == min_s:
                 m_last += 1
+            if idx % log_every == 0 or idx == num_games:
+                print(
+                    f"  [vs {opp.capitalize()}] {idx}/{num_games} ({100.0 * idx / num_games:.0f}%) | {time.perf_counter() - t0:.1f}s",
+                    flush=True,
+                )
         matchups[f"vs_{opp}"] = {
             "model": summarize_matchup(m_scores, m_first, m_last, num_games),
             "opponent_mean_score": float(np.mean(o_scores)),
