@@ -1,6 +1,7 @@
 import os
 import time
 import signal
+from collections import deque
 import multiprocessing as mp
 import numpy as np
 import torch
@@ -379,15 +380,15 @@ def trump_bid_rollout_worker(
 
 
 def train_trump_bidding(
-    total_iterations: int = 50,
+    total_iterations: int = 100,
     num_workers: int = 6,
-    hands_per_worker: int = 128,
+    hands_per_worker: int = 256,
     lr: float = 1e-4,
     ppo_epochs: int = 4,
     batch_size: int = 1024,
     entropy_coef_start: float = 0.05,
-    entropy_coef_end: float = 0.015,
-    sym_coef: float = 0.02,
+    entropy_coef_end: float = 0.025,
+    sym_coef: float = 0.08,
     frisch_penalty: float = 0.08,
     bid_model_path: str | None = None,
     play_model_path: str | None = None,
@@ -433,6 +434,7 @@ def train_trump_bidding(
     optimizer = optim.AdamW(trump_bid_model.parameters(), lr=lr, weight_decay=1e-5)
 
     best_avg_score = -1e9
+    recent_scores: deque[float] = deque(maxlen=5)
     pool = mp.Pool(processes=num_workers, initializer=_init_worker)
 
     try:
@@ -519,21 +521,23 @@ def train_trump_bidding(
             suit_pcts = 100.0 * total_suit_counts / max(1, total_hands)
 
             avg_score = total_score / max(1, total_seats)
+            recent_scores.append(avg_score)
+            rolling_avg = sum(recent_scores) / len(recent_scores)
             avg_win_tricks = winning_tricks_sum / max(1, total_hands)
             frisch_rate = total_frisch / max(1, total_hands)
             dt = time.perf_counter() - t0
 
             print(
                 f"Iter {it:03d}/{total_iterations} | "
-                f"Avg Score: {avg_score:+.3f}/seat | "
+                f"Avg Score: {avg_score:+.3f}/seat (Roll5: {rolling_avg:+.3f}) | "
                 f"Avg Win Bid: {avg_win_tricks:.2f} | "
                 f"Frisch/Hand: {frisch_rate:.2f} | "
                 f"Suits: C {suit_pcts[0]:.0f}% D {suit_pcts[1]:.0f}% H {suit_pcts[2]:.0f}% S {suit_pcts[3]:.0f}% NT {suit_pcts[4]:.0f}% | "
                 f"Ent: {entropy_coef:.3f} | Steps: {n_samples} | {dt:.1f}s"
             )
 
-            if avg_score > best_avg_score:
-                best_avg_score = avg_score
+            if it >= 5 and rolling_avg > best_avg_score:
+                best_avg_score = rolling_avg
                 torch.save(
                     trump_bid_model.state_dict(),
                     os.path.join(save_dir, f"trump_bid_policy_{scoring_mode}_best.pt"),
@@ -557,5 +561,17 @@ if __name__ == "__main__":
     mp.freeze_support()
     parser = argparse.ArgumentParser()
     parser.add_argument("--scoring-mode", choices=["linear", "quadratic"], default="linear")
+    parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--hands-per-worker", type=int, default=256)
+    parser.add_argument("--sym-coef", type=float, default=0.08)
+    parser.add_argument("--entropy-end", type=float, default=0.025)
+    parser.add_argument("--resume", type=str, default=None)
     args = parser.parse_args()
-    train_trump_bidding(scoring_mode=args.scoring_mode)
+    train_trump_bidding(
+        total_iterations=args.iterations,
+        hands_per_worker=args.hands_per_worker,
+        entropy_coef_end=args.entropy_end,
+        sym_coef=args.sym_coef,
+        resume_trump_bid_path=args.resume,
+        scoring_mode=args.scoring_mode,
+    )
