@@ -1,6 +1,7 @@
 import os
 import time
 import signal
+from collections import deque
 import multiprocessing as mp
 import numpy as np
 import torch
@@ -8,7 +9,7 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.distributions import Categorical
 
-from src.whist_env import ContractWhistPlayEnv, TRUMP_CYCLE
+from src.whist_env import ContractWhistPlayEnv, TRUMP_CYCLE, apply_frisch_pass
 from src.train_play import load_play_checkpoint
 
 
@@ -127,6 +128,7 @@ def bid_rollout_worker(
     bid_weights: dict,
     play_weights: dict | None,
     scoring_mode: str = "linear",
+    trump_bid_weights: dict | None = None,
 ):
     """
     Simulates `num_hands` auctions using BiddingNet, then plays out all 13 tricks
@@ -146,6 +148,14 @@ def bid_rollout_worker(
         load_play_checkpoint(play_net, play_weights)
         play_net.eval()
 
+    trump_bid_net = None
+    if trump_bid_weights is not None:
+        from src.train_trump_bid import TrumpBiddingNet
+
+        trump_bid_net = TrumpBiddingNet()
+        trump_bid_net.load_state_dict(trump_bid_weights)
+        trump_bid_net.eval()
+
     b_obs_list = []
     b_mask_list = []
     b_act_list = []
@@ -154,6 +164,10 @@ def bid_rollout_worker(
     b_ret_list = []
 
     exact_hits = 0
+    underbids = 0
+    overbids = 0
+    zero_bids = 0
+    one_bids = 0
     total_bids = 0
     total_score = 0.0
     bid_sum = 0
@@ -162,30 +176,116 @@ def bid_rollout_worker(
         for _ in range(num_hands):
             round_idx = int(rng.integers(0, env.num_rounds))
             dealer = round_idx % 4
-            trump_suit = TRUMP_CYCLE[round_idx % 5]
 
             deck = rng.permutation(52)
             hands = [set(int(c) for c in deck[p * 13 : (p + 1) * 13]) for p in range(4)]
 
-            # Sequential auction starting left of dealer
-            order = [(dealer + 1 + i) % 4 for i in range(4)]
             bids = [0] * 4
-            prior_bids = []
             seat_records = {}
 
-            for bid_pos, p in enumerate(order):
-                obs_np, mask_np = build_bid_obs_and_mask(hands[p], trump_suit, bid_pos, prior_bids)
-                obs_t = torch.from_numpy(obs_np).unsqueeze(0)
-                mask_t = torch.from_numpy(mask_np).unsqueeze(0)
+            if trump_bid_net is not None:
+                from src.train_trump_bid import (
+                    action_to_trump_bid,
+                    build_trump_bid_obs_and_mask,
+                    MAX_FRISCH_ROUNDS,
+                )
 
-                logits, val = bid_net(obs_t, mask_t)
-                dist = Categorical(logits=logits)
-                chosen_bid = int(dist.sample().item())
-                lp = float(dist.log_prob(torch.tensor(chosen_bid)).item())
+                frisch_count = 0
+                winner = -1
+                winning_action = 0
+                while True:
+                    highest_action = 0
+                    highest_bidder = -1
+                    consecutive_passes = 0
+                    has_passed = [False] * 4
+                    turn_idx = 0
+                    while True:
+                        p = (dealer + 1 + turn_idx) % 4
+                        turn_idx += 1
+                        tb_obs, tb_mask = build_trump_bid_obs_and_mask(
+                            hand=hands[p],
+                            player=p,
+                            dealer=dealer,
+                            highest_action=highest_action,
+                            highest_bidder=highest_bidder,
+                            has_passed=has_passed[p],
+                            consecutive_passes=consecutive_passes,
+                            frisch_count=frisch_count,
+                        )
+                        tb_logits, _ = trump_bid_net(
+                            torch.from_numpy(tb_obs).unsqueeze(0),
+                            torch.from_numpy(tb_mask).unsqueeze(0),
+                        )
+                        tb_act = int(torch.argmax(tb_logits, dim=-1).item())
+                        if tb_act == 0:
+                            has_passed[p] = True
+                            consecutive_passes += 1
+                            if highest_action == 0 and consecutive_passes == 4:
+                                break
+                            if highest_action > 0 and consecutive_passes == 3:
+                                winner = highest_bidder
+                                winning_action = highest_action
+                                break
+                        else:
+                            highest_action = tb_act
+                            highest_bidder = p
+                            consecutive_passes = 0
+                            has_passed[p] = False
+                    if winner != -1:
+                        break
+                    if frisch_count >= MAX_FRISCH_ROUNDS:
+                        winner = (dealer + 4) % 4
+                        winning_action = 1
+                        break
+                    frisch_count += 1
+                    apply_frisch_pass(hands)
 
-                bids[p] = chosen_bid
-                prior_bids.append(chosen_bid)
-                seat_records[p] = (obs_np, mask_np, chosen_bid, lp, float(val.item()))
+                winning_tricks, trump_suit = action_to_trump_bid(winning_action)
+
+                # Winner's optional final raise
+                w_obs, w_mask = build_bid_obs_and_mask(hands[winner], trump_suit, 0, [])
+                w_mask[:winning_tricks] = 0
+                w_logits, w_val = bid_net(
+                    torch.from_numpy(w_obs).unsqueeze(0),
+                    torch.from_numpy(w_mask).unsqueeze(0),
+                )
+                w_dist = Categorical(logits=w_logits)
+                w_bid = int(w_dist.sample().item())
+                w_lp = float(w_dist.log_prob(torch.tensor(w_bid)).item())
+                bids[winner] = w_bid
+                seat_records[winner] = (w_obs, w_mask, w_bid, w_lp, float(w_val.item()))
+
+                prior_bids = [w_bid]
+                for i, p in enumerate([(winner + 1 + k) % 4 for k in range(3)]):
+                    obs_np, mask_np = build_bid_obs_and_mask(hands[p], trump_suit, i + 1, prior_bids)
+                    logits, val = bid_net(
+                        torch.from_numpy(obs_np).unsqueeze(0),
+                        torch.from_numpy(mask_np).unsqueeze(0),
+                    )
+                    dist = Categorical(logits=logits)
+                    chosen_bid = int(dist.sample().item())
+                    lp = float(dist.log_prob(torch.tensor(chosen_bid)).item())
+                    bids[p] = chosen_bid
+                    prior_bids.append(chosen_bid)
+                    seat_records[p] = (obs_np, mask_np, chosen_bid, lp, float(val.item()))
+            else:
+                trump_suit = TRUMP_CYCLE[round_idx % 5]
+                order = [(dealer + 1 + i) % 4 for i in range(4)]
+                prior_bids = []
+
+                for bid_pos, p in enumerate(order):
+                    obs_np, mask_np = build_bid_obs_and_mask(hands[p], trump_suit, bid_pos, prior_bids)
+                    obs_t = torch.from_numpy(obs_np).unsqueeze(0)
+                    mask_t = torch.from_numpy(mask_np).unsqueeze(0)
+
+                    logits, val = bid_net(obs_t, mask_t)
+                    dist = Categorical(logits=logits)
+                    chosen_bid = int(dist.sample().item())
+                    lp = float(dist.log_prob(torch.tensor(chosen_bid)).item())
+
+                    bids[p] = chosen_bid
+                    prior_bids.append(chosen_bid)
+                    seat_records[p] = (obs_np, mask_np, chosen_bid, lp, float(val.item()))
 
             # Reset play environment with dealt hands, trump, and auctioned bids
             obs, info = env.reset(
@@ -213,8 +313,16 @@ def bid_rollout_worker(
                 total_bids += 1
                 total_score += raw_scores[p]
                 bid_sum += bids[p]
+                if bids[p] == 0:
+                    zero_bids += 1
+                elif bids[p] == 1:
+                    one_bids += 1
                 if env.tricks_won[p] == bids[p]:
                     exact_hits += 1
+                elif env.tricks_won[p] > bids[p]:
+                    underbids += 1
+                else:
+                    overbids += 1
 
                 s_obs, s_mask, s_act, s_lp, s_val = seat_records[p]
                 reward_scale = 15.0 if scoring_mode == "linear" else 45.0
@@ -235,6 +343,10 @@ def bid_rollout_worker(
         "values": np.array(b_val_list, dtype=np.float32),
         "returns": np.array(b_ret_list, dtype=np.float32),
         "exact_hits": exact_hits,
+        "underbids": underbids,
+        "overbids": overbids,
+        "zero_bids": zero_bids,
+        "one_bids": one_bids,
         "total_bids": total_bids,
         "score_sum": total_score,
         "bid_sum": bid_sum,
@@ -242,13 +354,16 @@ def bid_rollout_worker(
 
 
 def train_bidding(
-    total_iterations: int = 50,
+    total_iterations: int = 100,
     num_workers: int = 6,
-    hands_per_worker: int = 128,
+    hands_per_worker: int = 256,
     lr: float = 1e-4,
     ppo_epochs: int = 4,
     batch_size: int = 1024,
+    entropy_coef_start: float = 0.05,
+    entropy_coef_end: float = 0.025,
     play_model_path: str | None = None,
+    trump_bid_model_path: str | None = None,
     resume_bid_path: str | None = None,
     save_dir: str = "models",
     scoring_mode: str = "linear",
@@ -258,8 +373,8 @@ def train_bidding(
 
     if play_model_path is None:
         play_model_path = f"models/play_policy_{scoring_mode}_best.pt"
-    if resume_bid_path is None:
-        resume_bid_path = f"models/bid_policy_{scoring_mode}_best.pt"
+    if trump_bid_model_path is None and scoring_mode == "quadratic":
+        trump_bid_model_path = f"models/trump_bid_policy_{scoring_mode}_best.pt"
 
     os.makedirs(save_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -270,6 +385,11 @@ def train_bidding(
         print(f"Loaded Stage 1 Card-Play Policy from {play_model_path}")
     else:
         print(f"WARNING: {play_model_path} not found! Falling back to random card play.")
+
+    trump_bid_weights = None
+    if trump_bid_model_path and os.path.exists(trump_bid_model_path):
+        trump_bid_weights = torch.load(trump_bid_model_path, map_location="cpu", weights_only=True)
+        print(f"Loaded frozen Trump-Bidding Policy from {trump_bid_model_path}")
 
     bid_model = BiddingNet().to(device)
     if resume_bid_path and os.path.exists(resume_bid_path):
@@ -282,6 +402,7 @@ def train_bidding(
     optimizer = optim.AdamW(bid_model.parameters(), lr=lr, weight_decay=1e-5)
 
     best_avg_score = float("-inf")
+    recent_scores: deque[float] = deque(maxlen=5)
     pool = mp.Pool(processes=num_workers, initializer=_init_worker)
 
     try:
@@ -290,7 +411,7 @@ def train_bidding(
             cpu_bid_weights = {k: v.cpu() for k, v in bid_model.state_dict().items()}
 
             jobs = [
-                (w_id, hands_per_worker, cpu_bid_weights, play_weights, scoring_mode)
+                (w_id, hands_per_worker, cpu_bid_weights, play_weights, scoring_mode, trump_bid_weights)
                 for w_id in range(num_workers)
             ]
             results = pool.starmap(bid_rollout_worker, jobs)
@@ -307,6 +428,8 @@ def train_bidding(
 
             n_samples = obs.shape[0]
             indices = np.arange(n_samples)
+            frac = (it - 1) / max(1, total_iterations - 1) if total_iterations > 1 else 1.0
+            entropy_coef = entropy_coef_start + frac * (entropy_coef_end - entropy_coef_start)
 
             bid_model.train()
             for _ in range(ppo_epochs):
@@ -324,7 +447,7 @@ def train_bidding(
                     policy_loss = -torch.min(surr1, surr2).mean()
                     value_loss = 0.5 * ((new_values - returns[mb_idx]) ** 2).mean()
 
-                    loss = policy_loss + 0.5 * value_loss - 0.015 * entropy
+                    loss = policy_loss + 0.5 * value_loss - entropy_coef * entropy
 
                     optimizer.zero_grad()
                     loss.backward()
@@ -332,26 +455,35 @@ def train_bidding(
                     optimizer.step()
 
             total_hits = sum(r["exact_hits"] for r in results)
+            total_under = sum(r["underbids"] for r in results)
+            total_over = sum(r["overbids"] for r in results)
+            total_zero = sum(r["zero_bids"] for r in results)
+            total_one = sum(r["one_bids"] for r in results)
             total_bids = sum(r["total_bids"] for r in results)
             total_score = sum(r["score_sum"] for r in results)
             total_bid_val = sum(r["bid_sum"] for r in results)
 
             hit_rate = 100.0 * total_hits / max(1, total_bids)
+            under_rate = 100.0 * total_under / max(1, total_bids)
+            over_rate = 100.0 * total_over / max(1, total_bids)
+            zero_rate = 100.0 * total_zero / max(1, total_bids)
+            one_rate = 100.0 * total_one / max(1, total_bids)
             avg_score = total_score / max(1, total_bids)
+            recent_scores.append(avg_score)
+            rolling_avg = sum(recent_scores) / len(recent_scores)
             avg_bid = total_bid_val / max(1, total_bids)
             dt = time.perf_counter() - t0
 
-            if it % 5 == 0 or it == 1:
-                print(
-                    f"Iter {it:03d}/{total_iterations} | "
-                    f"Avg Pts/Round: {avg_score:5.2f} | "
-                    f"Bid Hit Rate: {hit_rate:5.1f}% | "
-                    f"Avg Bid: {avg_bid:4.2f} | "
-                    f"Auctions: {n_samples:,} ({dt:.2f}s)"
-                )
+            print(
+                f"Iter {it:03d}/{total_iterations} | "
+                f"Avg Score: {avg_score:+.2f} (Roll5: {rolling_avg:+.2f}) | "
+                f"Hit: {hit_rate:4.1f}% Under: {under_rate:4.1f}% Over: {over_rate:4.1f}% | "
+                f"0-bid: {zero_rate:4.1f}% 1-bid: {one_rate:4.1f}% | "
+                f"Avg Bid: {avg_bid:4.2f} | Ent: {entropy_coef:.3f} | {dt:.2f}s"
+            )
 
-            if avg_score > best_avg_score and it >= 5:
-                best_avg_score = avg_score
+            if it >= 5 and rolling_avg > best_avg_score:
+                best_avg_score = rolling_avg
                 torch.save(bid_model.state_dict(), os.path.join(save_dir, f"bid_policy_{scoring_mode}_best.pt"))
 
         pool.close()
@@ -371,5 +503,19 @@ if __name__ == "__main__":
     mp.freeze_support()
     parser = argparse.ArgumentParser()
     parser.add_argument("--scoring-mode", choices=["linear", "quadratic"], default="linear")
+    parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--hands-per-worker", type=int, default=256)
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--entropy-start", type=float, default=0.05)
+    parser.add_argument("--entropy-end", type=float, default=0.025)
+    parser.add_argument("--resume", type=str, default=None)
     args = parser.parse_args()
-    train_bidding(scoring_mode=args.scoring_mode)
+    train_bidding(
+        total_iterations=args.iterations,
+        hands_per_worker=args.hands_per_worker,
+        lr=args.lr,
+        entropy_coef_start=args.entropy_start,
+        entropy_coef_end=args.entropy_end,
+        resume_bid_path=args.resume,
+        scoring_mode=args.scoring_mode,
+    )
